@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +76,8 @@ fun SettingsScreen(
     var usedCacheMb by remember { mutableLongStateOf(0L) }
     var githubTokenText by remember { mutableStateOf("") }
     var autoCheckUpdates by remember { mutableStateOf(true) }
+    var minDurationMin by remember { mutableIntStateOf(10) }
+    var geminiKeyText by remember { mutableStateOf("") }
     val updateState by container.updateManager.state.collectAsState()
 
     LaunchedEffect(Unit) {
@@ -84,6 +89,8 @@ fun SettingsScreen(
         maxCacheMb = s.maxCacheMb.toFloat()
         githubTokenText = s.githubToken
         autoCheckUpdates = s.autoCheckUpdates
+        minDurationMin = s.minMovieDurationMinutes
+        geminiKeyText = s.geminiApiKey
         usedCacheMb = container.telegramClient.getVideoCacheSizeMb()
     }
 
@@ -159,6 +166,81 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Salvar alterações", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = TeleFlixColors.Surface),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Filtro e Qualidade do Catálogo", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(
+                    "Duração mínima em canais de Filmes/Séries (ignora reels, trailers e anúncios curtos; não afeta Cursos):",
+                    color = TeleFlixColors.TextSecondary,
+                    fontSize = 12.sp,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf(0 to "Desligado", 5 to "5 min", 10 to "10 min", 20 to "20 min", 30 to "30 min")) { (mins, label) ->
+                        FilterChip(
+                            selected = minDurationMin == mins,
+                            onClick = {
+                                minDurationMin = mins
+                                scope.launch { container.settingsRepository.setMinMovieDurationMinutes(mins) }
+                            },
+                            label = { Text(label, fontSize = 12.sp) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = geminiKeyText,
+                    onValueChange = { geminiKeyText = it.trim() },
+                    label = { Text("Gemini API Key (IA gratuita - opcional)") },
+                    placeholder = { Text("AIza... (aistudio.google.com)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Opcional: se informada, a IA gratuita do Google Gemini ajuda a identificar filmes com legendas bagunçadas quando o TMDB não encontra.",
+                    color = TeleFlixColors.TextMuted,
+                    fontSize = 11.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Pegar chave IA", color = Color.White, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                container.settingsRepository.setGeminiApiKey(geminiKeyText)
+                                Toast.makeText(context, "Chave Gemini salva!", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Salvar IA", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        container.syncRepository.startRebuildCatalog()
+                        Toast.makeText(context, "Reconstruindo catálogo limpo em segundo plano...", Toast.LENGTH_LONG).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Reconstruir catálogo limpo agora", color = Color.White)
                 }
             }
         }

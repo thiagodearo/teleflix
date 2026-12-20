@@ -101,6 +101,18 @@ interface CatalogDao {
     @Query("DELETE FROM media_sources WHERE chatId = :chatId")
     suspend fun deleteSourcesForChannel(chatId: Long)
 
+    @Query("DELETE FROM media_sources WHERE chatId = :chatId AND contentKind = 'VIDEO' AND durationSec > 0 AND durationSec < :minDurationSec")
+    suspend fun deleteShortVideosForChannel(chatId: Long, minDurationSec: Int)
+
+    @Query("DELETE FROM catalog_titles WHERE id = :titleId")
+    suspend fun deleteTitleById(titleId: String)
+
+    @Query("DELETE FROM media_sources")
+    suspend fun deleteAllSources()
+
+    @Query("DELETE FROM catalog_titles")
+    suspend fun deleteAllTitles()
+
     @Query("DELETE FROM catalog_titles WHERE id NOT IN (SELECT DISTINCT titleId FROM media_sources)")
     suspend fun pruneOrphanTitles()
 

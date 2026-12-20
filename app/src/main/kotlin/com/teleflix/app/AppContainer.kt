@@ -4,6 +4,7 @@ import android.content.Context
 import com.teleflix.app.cast.CastCoordinator
 import com.teleflix.app.cast.DlnaCastManager
 import com.teleflix.app.cast.GoogleCastManager
+import com.teleflix.app.data.ai.GeminiTitleResolver
 import com.teleflix.app.data.local.TeleFlixDatabase
 import com.teleflix.app.data.prefs.UserSettingsRepository
 import com.teleflix.app.data.sync.CatalogSyncRepository
@@ -37,12 +38,14 @@ class AppContainer(context: Context) {
 
     val telegramClient = TelegramClientManager(appContext)
     val tmdbEnricher = TmdbEnricher(okHttpClient)
+    val geminiTitleResolver = GeminiTitleResolver(okHttpClient)
 
     val syncRepository = CatalogSyncRepository(
         channelDao = channelDao,
         catalogDao = catalogDao,
         telegramClient = telegramClient,
         tmdbEnricher = tmdbEnricher,
+        geminiTitleResolver = geminiTitleResolver,
         settingsRepository = settingsRepository,
     )
 

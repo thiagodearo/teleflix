@@ -1,5 +1,6 @@
 package com.teleflix.app.data.sync
 
+import com.teleflix.app.data.ai.GeminiTitleResolver
 import com.teleflix.app.data.local.CatalogDao
 import com.teleflix.app.data.local.CatalogTitleEntity
 import com.teleflix.app.data.local.ChannelDao
@@ -40,6 +41,7 @@ class CatalogSyncRepository(
     private val catalogDao: CatalogDao,
     private val telegramClient: TelegramClientManager,
     private val tmdbEnricher: TmdbEnricher,
+    private val geminiTitleResolver: GeminiTitleResolver,
     private val settingsRepository: UserSettingsRepository,
 ) {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -50,6 +52,15 @@ class CatalogSyncRepository(
     fun startSyncEnabledChannels(maxMessagesPerChannel: Int = 1500) {
         if (_syncStatus.value.isSyncing) return
         syncScope.launch {
+            syncEnabledChannels(maxMessagesPerChannel)
+        }
+    }
+
+    fun startRebuildCatalog(maxMessagesPerChannel: Int = 1500) {
+        if (_syncStatus.value.isSyncing) return
+        syncScope.launch {
+            catalogDao.deleteAllSources()
+            catalogDao.deleteAllTitles()
             syncEnabledChannels(maxMessagesPerChannel)
         }
     }
@@ -87,6 +98,8 @@ class CatalogSyncRepository(
 
         val settings = settingsRepository.getSettings()
         tmdbEnricher.clearSessionCache()
+        geminiTitleResolver.clearCache()
+        val minMovieDurationSec = settings.minMovieDurationMinutes * 60
 
         _syncStatus.value = SyncStatus(
             isSyncing = true,
@@ -172,6 +185,10 @@ class CatalogSyncRepository(
                         }
 
                         ChannelCategory.MOVIES_SERIES -> {
+                            // Remove previously saved short clips/trailers from this channel
+                            if (minMovieDurationSec > 0) {
+                                catalogDao.deleteShortVideosForChannel(channel.chatId, minMovieDurationSec)
+                            }
                             val groupedEntries = ChannelMessageGrouper.group(collectedMessages)
 
                             for (entry in groupedEntries) {
@@ -182,16 +199,59 @@ class CatalogSyncRepository(
                                     highestMessageId = videoMsg.messageId
                                 }
 
-                                val enriched = if (settings.hasTmdbKey) {
-                                    tmdbEnricher.enrichTitle(entry.parsed, settings.tmdbApiKey, settings.tmdbLanguage)
+                                // Skip short clips / TikToks / trailers / ads in Movies/Series channels
+                                if (minMovieDurationSec > 0) {
+                                    val tooShort = videoMsg.durationSec in 1 until minMovieDurationSec
+                                    val tinyUnknownDuration = videoMsg.durationSec <= 0 && videoMsg.fileSize in 1 until 50_000_000L
+                                    if (tooShort || tinyUnknownDuration) continue
+                                }
+
+                                var effectiveParsed = entry.parsed
+                                var enriched = if (settings.hasTmdbKey) {
+                                    tmdbEnricher.enrichTitle(
+                                        parsed = effectiveParsed,
+                                        apiKey = settings.tmdbApiKey,
+                                        language = settings.tmdbLanguage,
+                                        videoDurationSec = videoMsg.durationSec,
+                                    )
                                 } else {
                                     null
                                 }
 
+                                // Optional free Gemini AI fallback when regex + TMDB had no confident match
+                                if (enriched == null && settings.hasTmdbKey && settings.hasGeminiKey) {
+                                    val aiGuess = geminiTitleResolver.resolveTitle(
+                                        apiKey = settings.geminiApiKey,
+                                        fileName = videoMsg.fileName.orEmpty(),
+                                        caption = videoMsg.caption.ifBlank { entry.synopsisFromTelegram.orEmpty() },
+                                        topicTitle = videoMsg.topicTitle,
+                                        durationSec = videoMsg.durationSec,
+                                    )
+                                    if (aiGuess != null) {
+                                        val aiParsed = effectiveParsed.copy(
+                                            cleanTitle = aiGuess.title.trim(),
+                                            mediaType = aiGuess.toMediaType(),
+                                            year = aiGuess.year ?: effectiveParsed.year,
+                                            seasonNumber = aiGuess.season ?: effectiveParsed.seasonNumber,
+                                            episodeNumber = aiGuess.episode ?: effectiveParsed.episodeNumber,
+                                        )
+                                        val aiEnriched = tmdbEnricher.enrichTitle(
+                                            parsed = aiParsed,
+                                            apiKey = settings.tmdbApiKey,
+                                            language = settings.tmdbLanguage,
+                                            videoDurationSec = videoMsg.durationSec,
+                                        )
+                                        if (aiEnriched != null) {
+                                            effectiveParsed = aiParsed
+                                            enriched = aiEnriched
+                                        }
+                                    }
+                                }
+
                                 val titleId = if (enriched != null) {
-                                    "${entry.parsed.mediaType.name.lowercase(Locale.ROOT)}_tmdb_${enriched.tmdbId}"
+                                    "${effectiveParsed.mediaType.name.lowercase(Locale.ROOT)}_tmdb_${enriched.tmdbId}"
                                 } else {
-                                    "${entry.parsed.mediaType.name.lowercase(Locale.ROOT)}_${slugify(entry.parsed.cleanTitle)}_${entry.parsed.year ?: 0}"
+                                    "${effectiveParsed.mediaType.name.lowercase(Locale.ROOT)}_${slugify(effectiveParsed.cleanTitle)}_${effectiveParsed.year ?: 0}"
                                 }
 
                                 val existingTitle = catalogDao.getTitleById(titleId)
@@ -204,11 +264,11 @@ class CatalogSyncRepository(
                                 val now = System.currentTimeMillis()
                                 val titleEntity = CatalogTitleEntity(
                                     id = titleId,
-                                    mediaType = entry.parsed.mediaType.name,
-                                    title = enriched?.title?.ifBlank { entry.parsed.cleanTitle } ?: entry.parsed.cleanTitle,
+                                    mediaType = effectiveParsed.mediaType.name,
+                                    title = enriched?.title?.ifBlank { effectiveParsed.cleanTitle } ?: effectiveParsed.cleanTitle,
                                     originalTitle = enriched?.originalTitle ?: existingTitle?.originalTitle,
                                     synopsis = enriched?.synopsis ?: entry.synopsisFromTelegram ?: existingTitle?.synopsis,
-                                    year = enriched?.year ?: entry.parsed.year ?: existingTitle?.year,
+                                    year = enriched?.year ?: effectiveParsed.year ?: existingTitle?.year,
                                     tmdbId = enriched?.tmdbId ?: existingTitle?.tmdbId,
                                     rating = enriched?.rating ?: existingTitle?.rating,
                                     genresCsv = if (!enriched?.genres.isNullOrEmpty()) {
@@ -227,16 +287,16 @@ class CatalogSyncRepository(
                                 catalogDao.upsertTitle(titleEntity)
 
                                 val episodeMeta = if (
-                                    entry.parsed.mediaType == MediaType.SERIES &&
+                                    effectiveParsed.mediaType == MediaType.SERIES &&
                                     enriched != null &&
-                                    entry.parsed.seasonNumber != null &&
-                                    entry.parsed.episodeNumber != null &&
+                                    effectiveParsed.seasonNumber != null &&
+                                    effectiveParsed.episodeNumber != null &&
                                     settings.hasTmdbKey
                                 ) {
                                     tmdbEnricher.enrichEpisode(
                                         tmdbTvId = enriched.tmdbId,
-                                        seasonNumber = entry.parsed.seasonNumber!!,
-                                        episodeNumber = entry.parsed.episodeNumber!!,
+                                        seasonNumber = effectiveParsed.seasonNumber!!,
+                                        episodeNumber = effectiveParsed.episodeNumber!!,
                                         apiKey = settings.tmdbApiKey,
                                         language = settings.tmdbLanguage,
                                     )
@@ -251,8 +311,8 @@ class CatalogSyncRepository(
                                     chatId = channel.chatId,
                                     messageId = videoMsg.messageId,
                                     topicId = videoMsg.topicId,
-                                    seasonNumber = entry.parsed.seasonNumber,
-                                    episodeNumber = entry.parsed.episodeNumber,
+                                    seasonNumber = effectiveParsed.seasonNumber,
+                                    episodeNumber = effectiveParsed.episodeNumber,
                                     episodeName = episodeMeta?.episodeName,
                                     episodeOverview = episodeMeta?.episodeOverview,
                                     episodeStillUrl = episodeMeta?.episodeStillUrl,
@@ -262,8 +322,8 @@ class CatalogSyncRepository(
                                     mimeType = videoMsg.mimeType ?: "video/mp4",
                                     fileSize = videoMsg.fileSize,
                                     durationSec = videoMsg.durationSec,
-                                    quality = entry.parsed.quality,
-                                    audioTagsCsv = entry.parsed.audioTags.joinToString(","),
+                                    quality = effectiveParsed.quality,
+                                    audioTagsCsv = effectiveParsed.audioTags.joinToString(","),
                                     messageDate = videoMsg.dateEpochSec,
                                     contentKind = "VIDEO",
                                 )

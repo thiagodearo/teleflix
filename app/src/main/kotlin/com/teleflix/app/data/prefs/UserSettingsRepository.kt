@@ -24,12 +24,17 @@ data class UserSettings(
     val onboardingCompleted: Boolean,
     val githubToken: String,
     val autoCheckUpdates: Boolean,
+    val minMovieDurationMinutes: Int,
+    val geminiApiKey: String,
 ) {
     val hasTelegramCredentials: Boolean
         get() = telegramApiId > 0 && telegramApiHash.isNotBlank()
 
     val hasTmdbKey: Boolean
         get() = tmdbApiKey.isNotBlank()
+
+    val hasGeminiKey: Boolean
+        get() = geminiApiKey.isNotBlank()
 }
 
 class UserSettingsRepository(private val context: Context) {
@@ -44,6 +49,8 @@ class UserSettingsRepository(private val context: Context) {
         val GITHUB_TOKEN = stringPreferencesKey("github_token")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val LAST_NOTIFIED_UPDATE_KEY = stringPreferencesKey("last_notified_update_key")
+        val MIN_MOVIE_DURATION_MINUTES = intPreferencesKey("min_movie_duration_minutes")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
     }
 
     val settingsFlow: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
@@ -55,6 +62,8 @@ class UserSettingsRepository(private val context: Context) {
         val onboarded = prefs[Keys.ONBOARDING_COMPLETED] ?: (apiId > 0 && apiHash.isNotBlank())
         val githubToken = prefs[Keys.GITHUB_TOKEN]?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_GITHUB_TOKEN
         val autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true
+        val minMovieDurationMinutes = prefs[Keys.MIN_MOVIE_DURATION_MINUTES] ?: 10
+        val geminiApiKey = prefs[Keys.GEMINI_API_KEY].orEmpty()
 
         UserSettings(
             telegramApiId = apiId,
@@ -65,6 +74,8 @@ class UserSettingsRepository(private val context: Context) {
             onboardingCompleted = onboarded,
             githubToken = githubToken,
             autoCheckUpdates = autoCheckUpdates,
+            minMovieDurationMinutes = minMovieDurationMinutes,
+            geminiApiKey = geminiApiKey,
         )
     }
 
@@ -117,6 +128,18 @@ class UserSettingsRepository(private val context: Context) {
     suspend fun setLastNotifiedUpdateKey(key: String) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.LAST_NOTIFIED_UPDATE_KEY] = key
+        }
+    }
+
+    suspend fun setMinMovieDurationMinutes(minutes: Int) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.MIN_MOVIE_DURATION_MINUTES] = minutes.coerceIn(0, 120)
+        }
+    }
+
+    suspend fun setGeminiApiKey(apiKey: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.GEMINI_API_KEY] = apiKey.trim()
         }
     }
 }

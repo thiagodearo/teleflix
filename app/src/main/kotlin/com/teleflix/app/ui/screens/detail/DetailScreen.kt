@@ -29,12 +29,15 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,7 +47,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,9 +73,11 @@ import coil3.compose.AsyncImage
 import com.teleflix.app.AppContainer
 import com.teleflix.app.data.local.MediaSourceWithProgress
 import com.teleflix.app.data.local.WatchProgressEntity
+import com.teleflix.app.data.tmdb.TmdbManualCandidate
 import com.teleflix.app.streaming.StreamingForegroundService
 import com.teleflix.app.ui.screens.cast.CastMediaRequest
 import com.teleflix.app.ui.theme.TeleFlixColors
+import com.teleflix.core.domain.model.MediaType
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -104,6 +111,9 @@ fun DetailScreen(
     val isSeries = currentTitle.mediaType == "SERIES"
     val isCourse = currentTitle.mediaType == "COURSE"
     val isBook = currentTitle.mediaType == "BOOK"
+
+    var showFixTmdbDialog by remember { mutableStateOf(false) }
+    var showHideConfirm by remember { mutableStateOf(false) }
 
     val seasons = remember(sources) {
         sources.mapNotNull { it.source.seasonNumber }.distinct().sorted().ifEmpty { listOf(1) }
@@ -344,11 +354,19 @@ fun DetailScreen(
                                 }
                             },
                             enabled = primarySource != null && primarySource.source.isDocument.not(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Default.Cast, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("TV / Cast", color = Color.White, fontSize = 13.sp)
+                            Icon(Icons.Default.Cast, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "TV / Cast",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
 
@@ -358,16 +376,24 @@ fun DetailScreen(
                                 container.catalogDao.setFavorite(currentTitle.id, !currentTitle.isFavorite)
                             }
                         },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(
                             if (currentTitle.isFavorite) Icons.Default.Check else Icons.Default.Add,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (currentTitle.isFavorite) "Salvo" else "Favoritos", color = Color.White, fontSize = 13.sp)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            if (currentTitle.isFavorite) "Salvo" else "Favoritos",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
 
                     if (!isBook) {
@@ -391,9 +417,49 @@ fun DetailScreen(
                                 }
                             },
                             enabled = primarySource != null && !primarySource.source.isDocument,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         ) {
                             Icon(Icons.Default.OpenInNew, contentDescription = "Player externo", tint = Color.White, modifier = Modifier.size(18.dp))
                         }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!isCourse && !isBook) {
+                        OutlinedButton(
+                            onClick = { showFixTmdbDialog = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "Corrigir no TMDB",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showHideConfirm = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = if (!isCourse && !isBook) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "Ocultar do catálogo",
+                            color = Color(0xFFFF6B6B),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
 
@@ -544,6 +610,203 @@ fun DetailScreen(
             }
         }
     }
+
+    if (showHideConfirm) {
+        AlertDialog(
+            onDismissRequest = { showHideConfirm = false },
+            containerColor = TeleFlixColors.Surface,
+            title = { Text("Ocultar do catálogo?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "\"${currentTitle.title}\" será removido do catálogo do Dearo Streamings (nada é apagado do seu Telegram).",
+                    color = TeleFlixColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showHideConfirm = false
+                        scope.launch {
+                            container.catalogDao.deleteTitleById(currentTitle.id)
+                            onBack()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                ) {
+                    Text("Ocultar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHideConfirm = false }) {
+                    Text("Cancelar", color = TeleFlixColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showFixTmdbDialog) {
+        FixTmdbDialog(
+            container = container,
+            initialQuery = primarySource?.source?.fileName?.substringBeforeLast('.') ?: currentTitle.title,
+            initialType = if (isSeries) MediaType.SERIES else MediaType.MOVIE,
+            onDismiss = { showFixTmdbDialog = false },
+            onSelectCandidate = { candidate ->
+                showFixTmdbDialog = false
+                scope.launch {
+                    val s = container.settingsRepository.getSettings()
+                    val details = container.tmdbEnricher.fetchDetailsById(
+                        tmdbId = candidate.tmdbId,
+                        mediaType = candidate.mediaType,
+                        apiKey = s.tmdbApiKey,
+                        language = s.tmdbLanguage,
+                    )
+                    if (details != null) {
+                        container.catalogDao.upsertTitle(
+                            currentTitle.copy(
+                                mediaType = candidate.mediaType.name,
+                                title = details.title.ifBlank { candidate.title },
+                                originalTitle = details.originalTitle,
+                                synopsis = details.synopsis ?: currentTitle.synopsis,
+                                year = details.year ?: candidate.year,
+                                tmdbId = details.tmdbId,
+                                rating = details.rating,
+                                genresCsv = details.genres.joinToString(","),
+                                posterUrl = details.posterUrl,
+                                backdropUrl = details.backdropUrl,
+                                updatedAt = System.currentTimeMillis(),
+                            ),
+                        )
+                        Toast.makeText(context, "Capa e dados atualizados!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Não foi possível carregar detalhes do TMDB.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun FixTmdbDialog(
+    container: AppContainer,
+    initialQuery: String,
+    initialType: MediaType,
+    onDismiss: () -> Unit,
+    onSelectCandidate: (TmdbManualCandidate) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf(initialQuery) }
+    var searchType by remember { mutableStateOf(initialType) }
+    var results by remember { mutableStateOf<List<TmdbManualCandidate>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    var infoText by remember { mutableStateOf("Digite o nome real do filme ou série e toque em Buscar.") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = TeleFlixColors.Surface,
+        title = { Text("Corrigir capa no TMDB", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Nome do filme ou série") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = searchType == MediaType.MOVIE,
+                        onClick = { searchType = MediaType.MOVIE },
+                        label = { Text("Filme") },
+                    )
+                    FilterChip(
+                        selected = searchType == MediaType.SERIES,
+                        onClick = { searchType = MediaType.SERIES },
+                        label = { Text("Série") },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                isSearching = true
+                                val s = container.settingsRepository.getSettings()
+                                if (!s.hasTmdbKey) {
+                                    infoText = "Configure sua chave do TMDB em Ajustes primeiro."
+                                    results = emptyList()
+                                } else {
+                                    results = container.tmdbEnricher.searchManualCandidates(
+                                        query = query,
+                                        mediaType = searchType,
+                                        apiKey = s.tmdbApiKey,
+                                        language = s.tmdbLanguage,
+                                    )
+                                    if (results.isEmpty()) infoText = "Nenhum resultado encontrado no TMDB."
+                                }
+                                isSearching = false
+                            }
+                        },
+                        enabled = !isSearching && query.trim().length >= 2,
+                        colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                    ) {
+                        Text(if (isSearching) "..." else "Buscar")
+                    }
+                }
+                if (results.isEmpty()) {
+                    Text(infoText, color = TeleFlixColors.TextSecondary, fontSize = 12.sp)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(results, key = { it.tmdbId }) { cand ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(TeleFlixColors.SurfaceElevated)
+                                    .clickable { onSelectCandidate(cand) }
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                AsyncImage(
+                                    model = cand.posterUrl,
+                                    contentDescription = cand.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .width(42.dp)
+                                        .aspectRatio(2f / 3f)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(TeleFlixColors.Background),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = cand.title,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    cand.year?.let {
+                                        Text(it.toString(), color = TeleFlixColors.TextSecondary, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Fechar", color = TeleFlixColors.TextSecondary)
+            }
+        },
+    )
 }
 
 @Composable

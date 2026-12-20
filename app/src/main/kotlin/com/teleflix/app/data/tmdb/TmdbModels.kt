@@ -21,6 +21,7 @@ data class TmdbSearchResult(
     @SerialName("release_date") val releaseDate: String? = null,
     @SerialName("first_air_date") val firstAirDate: String? = null,
     @SerialName("vote_average") val voteAverage: Double? = null,
+    val popularity: Double? = null,
     @SerialName("genre_ids") val genreIds: List<Int> = emptyList(),
 )
 
@@ -40,6 +41,7 @@ data class TmdbMovieDetails(
     @SerialName("backdrop_path") val backdropPath: String? = null,
     @SerialName("release_date") val releaseDate: String? = null,
     @SerialName("vote_average") val voteAverage: Double? = null,
+    val runtime: Int? = null,
     val genres: List<TmdbGenre> = emptyList(),
 )
 
@@ -53,6 +55,7 @@ data class TmdbTvDetails(
     @SerialName("backdrop_path") val backdropPath: String? = null,
     @SerialName("first_air_date") val firstAirDate: String? = null,
     @SerialName("vote_average") val voteAverage: Double? = null,
+    val runtime: Int? = null,
     val genres: List<TmdbGenre> = emptyList(),
 )
 
