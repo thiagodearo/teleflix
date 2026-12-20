@@ -26,12 +26,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
@@ -51,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.teleflix.app.AppContainer
+import com.teleflix.app.data.local.ChannelEntity
 import com.teleflix.app.data.local.MediaSourceWithProgress
 import com.teleflix.app.data.local.WatchProgressEntity
 import com.teleflix.app.data.tmdb.TmdbManualCandidate
@@ -114,6 +118,8 @@ fun DetailScreen(
 
     var showFixTmdbDialog by remember { mutableStateOf(false) }
     var showHideConfirm by remember { mutableStateOf(false) }
+    var showBlockChannelConfirm by remember { mutableStateOf(false) }
+    var sourceChannel by remember { mutableStateOf<ChannelEntity?>(null) }
 
     val seasons = remember(sources) {
         sources.mapNotNull { it.source.seasonNumber }.distinct().sorted().ifEmpty { listOf(1) }
@@ -154,6 +160,10 @@ fun DetailScreen(
             isCourse -> nextCourseLesson ?: sources.firstOrNull()
             else -> sources.firstOrNull { it.source.id == selectedSourceId } ?: sources.firstOrNull()
         }
+    }
+    LaunchedEffect(primarySource?.source?.chatId) {
+        val chatId = primarySource?.source?.chatId
+        sourceChannel = if (chatId != null) container.channelDao.getById(chatId) else null
     }
     val seasonEpisodes = remember(sources, selectedSeason) {
         sources.filter { (it.source.seasonNumber ?: 1) == selectedSeason }
@@ -286,6 +296,47 @@ fun DetailScreen(
                         color = TeleFlixColors.TextMuted,
                         fontSize = 12.sp,
                     )
+                }
+
+                sourceChannel?.let { originChannel ->
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(TeleFlixColors.Surface)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = TeleFlixColors.PrimaryRed,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Grupo: ${originChannel.title}",
+                            color = TeleFlixColors.TextPrimary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { showBlockChannelConfirm = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Block,
+                                contentDescription = null,
+                                tint = Color(0xFFFF6B6B),
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Bloquear", color = Color(0xFFFF6B6B), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -609,6 +660,41 @@ fun DetailScreen(
                 )
             }
         }
+    }
+
+    val originToBlock = sourceChannel
+    if (showBlockChannelConfirm && originToBlock != null) {
+        AlertDialog(
+            onDismissRequest = { showBlockChannelConfirm = false },
+            containerColor = TeleFlixColors.Surface,
+            title = { Text("Bloquear e remover grupo?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Todos os vídeos e arquivos do grupo \"${originToBlock.title}\" serão removidos do catálogo do app e o grupo ficará bloqueado em Canais (nada é apagado do seu Telegram).",
+                    color = TeleFlixColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBlockChannelConfirm = false
+                        scope.launch {
+                            container.syncRepository.blockAndPurgeChannel(originToBlock.chatId)
+                            Toast.makeText(context, "Grupo bloqueado e removido do catálogo.", Toast.LENGTH_SHORT).show()
+                            onBack()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                ) {
+                    Text("Bloquear grupo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBlockChannelConfirm = false }) {
+                    Text("Cancelar", color = TeleFlixColors.TextSecondary)
+                }
+            },
+        )
     }
 
     if (showHideConfirm) {

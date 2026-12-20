@@ -103,6 +103,7 @@ fun PdfReaderScreen(
 
     var source by remember { mutableStateOf<MediaSourceEntity?>(null) }
     var title by remember { mutableStateOf<CatalogTitleEntity?>(null) }
+    var sourceChannelName by remember { mutableStateOf<String?>(null) }
     var localFile by remember { mutableStateOf<File?>(null) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var isLoading by remember { mutableStateOf(true) }
@@ -138,6 +139,7 @@ fun PdfReaderScreen(
         source = loadedSource
         val loadedTitle = container.catalogDao.getTitleById(loadedSource.titleId)
         title = loadedTitle
+        sourceChannelName = container.channelDao.getById(loadedSource.chatId)?.title
         val savedProgress = container.catalogDao.getProgress(sourceId)
         initialPage = ((savedProgress?.positionMs?.toInt() ?: 1) - 1).coerceAtLeast(0)
 
@@ -245,11 +247,17 @@ fun PdfReaderScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (pageCount > 0) {
+                val subLine = buildList {
+                    if (pageCount > 0) add("Página ${currentPageIndex + 1} de $pageCount")
+                    sourceChannelName?.takeIf { it.isNotBlank() }?.let { add("Grupo: $it") }
+                }.joinToString(" • ")
+                if (subLine.isNotBlank()) {
                     Text(
-                        text = "Página ${currentPageIndex + 1} de $pageCount",
+                        text = subLine,
                         color = TeleFlixColors.TextSecondary,
                         fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

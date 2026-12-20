@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MediaSourceEntity::class,
         WatchProgressEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class TeleFlixDatabase : RoomDatabase() {
@@ -30,13 +30,19 @@ abstract class TeleFlixDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE channels ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): TeleFlixDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 TeleFlixDatabase::class.java,
                 "teleflix.db",
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

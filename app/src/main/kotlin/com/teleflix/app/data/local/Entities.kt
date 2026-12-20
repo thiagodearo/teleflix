@@ -18,6 +18,7 @@ data class ChannelEntity(
     val videoCount: Int = 0,
     val photoLocalPath: String? = null,
     val category: String = "MOVIES_SERIES", // "MOVIES_SERIES", "COURSES", "LIBRARY"
+    val blocked: Boolean = false,
 )
 
 @Entity(

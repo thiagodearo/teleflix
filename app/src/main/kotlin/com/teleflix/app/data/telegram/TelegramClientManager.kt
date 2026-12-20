@@ -299,6 +299,16 @@ class TelegramClientManager(
         resultMap
     }
 
+    suspend fun openChat(chatId: Long) = withContext(Dispatchers.IO) {
+        val activeClient = client ?: return@withContext
+        runCatching { activeClient.openChat(chatId) }
+    }
+
+    suspend fun closeChat(chatId: Long) = withContext(Dispatchers.IO) {
+        val activeClient = client ?: return@withContext
+        runCatching { activeClient.closeChat(chatId) }
+    }
+
     suspend fun fetchChannelHistory(
         chatId: Long,
         fromMessageId: Long = 0L,

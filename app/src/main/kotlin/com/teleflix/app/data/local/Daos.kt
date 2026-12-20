@@ -8,10 +8,13 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ChannelDao {
-    @Query("SELECT * FROM channels ORDER BY enabled DESC, title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM channels WHERE blocked = 0 ORDER BY enabled DESC, title COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<ChannelEntity>>
 
-    @Query("SELECT * FROM channels WHERE enabled = 1 ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM channels WHERE blocked = 1 ORDER BY title COLLATE NOCASE ASC")
+    fun observeBlocked(): Flow<List<ChannelEntity>>
+
+    @Query("SELECT * FROM channels WHERE enabled = 1 AND blocked = 0 ORDER BY title COLLATE NOCASE ASC")
     suspend fun getEnabled(): List<ChannelEntity>
 
     @Query("SELECT * FROM channels WHERE chatId = :chatId LIMIT 1")
@@ -25,6 +28,9 @@ interface ChannelDao {
 
     @Query("UPDATE channels SET category = :category WHERE chatId = :chatId")
     suspend fun setCategory(chatId: Long, category: String)
+
+    @Query("UPDATE channels SET blocked = :blocked, enabled = CASE WHEN :blocked = 1 THEN 0 ELSE enabled END WHERE chatId = :chatId")
+    suspend fun setBlocked(chatId: Long, blocked: Boolean)
 
     @Query("UPDATE channels SET lastSyncedMessageId = :lastMsgId, lastSyncedAt = :syncedAt, videoCount = :videoCount WHERE chatId = :chatId")
     suspend fun updateSyncMeta(chatId: Long, lastMsgId: Long, syncedAt: Long, videoCount: Int)
