@@ -1,0 +1,72 @@
+name: Android CI Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run domain unit tests
+        run: ./gradlew :core:domain:test --stacktrace
+
+      - name: Build Debug APK
+        env:
+          TELEFLIX_TELEGRAM_API_ID: ${{ secrets.TELEFLIX_TELEGRAM_API_ID }}
+          TELEFLIX_TELEGRAM_API_HASH: ${{ secrets.TELEFLIX_TELEGRAM_API_HASH }}
+          TELEFLIX_TMDB_API_KEY: ${{ secrets.TELEFLIX_TMDB_API_KEY }}
+        run: |
+          if [ -n "$TELEFLIX_TELEGRAM_API_ID" ]; then
+            echo "TELEFLIX_TELEGRAM_API_ID=$TELEFLIX_TELEGRAM_API_ID" >> local.properties
+          fi
+          if [ -n "$TELEFLIX_TELEGRAM_API_HASH" ]; then
+            echo "TELEFLIX_TELEGRAM_API_HASH=$TELEFLIX_TELEGRAM_API_HASH" >> local.properties
+          fi
+          if [ -n "$TELEFLIX_TMDB_API_KEY" ]; then
+            echo "TELEFLIX_TMDB_API_KEY=$TELEFLIX_TMDB_API_KEY" >> local.properties
+          fi
+          ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: teleflix-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Publish APK to GitHub Release (easy phone install)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="latest-apk"
+          cp app/build/outputs/apk/debug/app-debug.apk teleflix-debug.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" teleflix-debug.apk --clobber
+            gh release edit "$TAG" --notes "APK debug atualizado automaticamente pelo GitHub Actions (commit ${GITHUB_SHA::7}). Baixe o arquivo teleflix-debug.apk e instale no Android."
+          else
+            gh release create "$TAG" teleflix-debug.apk \
+              --title "TeleFlix Debug APK (Mais recente)" \
+              --notes "APK debug gerado automaticamente pelo GitHub Actions (commit ${GITHUB_SHA::7}). Baixe o arquivo teleflix-debug.apk e instale no Android." \
+              --latest
+          fi

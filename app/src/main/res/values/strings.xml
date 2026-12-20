@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TeleFlix</string>
+    <string name="cast_notification_channel_name">Transmissão e Streaming</string>
+    <string name="cast_notification_title">TeleFlix em transmissão</string>
+    <string name="cast_notification_stop">Parar</string>
+</resources>

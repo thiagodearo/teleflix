@@ -1,0 +1,348 @@
+package com.teleflix.app.ui.screens.cast
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Web
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.teleflix.app.cast.ActiveCastProtocol
+import com.teleflix.app.cast.CastCoordinator
+import com.teleflix.app.data.local.MediaSourceEntity
+import com.teleflix.app.ui.theme.TeleFlixColors
+import com.teleflix.core.domain.dlna.AvTransportSoapBuilder
+
+data class CastMediaRequest(
+    val source: MediaSourceEntity,
+    val displayTitle: String,
+    val posterUrl: String?,
+    val startPositionMs: Long = 0L,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CastPickerSheet(
+    castCoordinator: CastCoordinator,
+    mediaRequest: CastMediaRequest?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dlnaDevices by castCoordinator.dlnaDevices.collectAsState()
+    val isScanning by castCoordinator.isScanningDlna.collectAsState()
+    val castRoutes by castCoordinator.googleCastRoutes.collectAsState()
+    val activeCast by castCoordinator.activeCast.collectAsState()
+    val browserUrl = castCoordinator.getLocalServerUrl()
+
+    LaunchedEffect(Unit) {
+        castCoordinator.scanForDevices()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = TeleFlixColors.Surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Transmitir para a TV",
+                    color = TeleFlixColors.TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                IconButton(onClick = { castCoordinator.scanForDevices() }) {
+                    if (isScanning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = TeleFlixColors.PrimaryRed,
+                        )
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = "Buscar TVs", tint = Color.White)
+                    }
+                }
+            }
+
+            if (activeCast.protocol != ActiveCastProtocol.NONE) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = TeleFlixColors.SurfaceElevated),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "Transmitindo em ${activeCast.deviceName}",
+                            color = TeleFlixColors.PrimaryRed,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = activeCast.mediaTitle,
+                            color = TeleFlixColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (activeCast.durationSec > 0L) {
+                            Slider(
+                                value = activeCast.positionSec.toFloat().coerceIn(0f, activeCast.durationSec.toFloat()),
+                                onValueChange = { castCoordinator.seekTo(it.toLong()) },
+                                valueRange = 0f..activeCast.durationSec.toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = TeleFlixColors.PrimaryRed,
+                                    activeTrackColor = TeleFlixColors.PrimaryRed,
+                                ),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    AvTransportSoapBuilder.formatTime(activeCast.positionSec),
+                                    color = TeleFlixColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                )
+                                Text(
+                                    AvTransportSoapBuilder.formatTime(activeCast.durationSec),
+                                    color = TeleFlixColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            IconButton(onClick = { castCoordinator.togglePlayPause() }) {
+                                Icon(
+                                    if (activeCast.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = "Play/Pause",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                            IconButton(onClick = { castCoordinator.stopAll() }) {
+                                Icon(
+                                    Icons.Default.Stop,
+                                    contentDescription = "Parar",
+                                    tint = TeleFlixColors.PrimaryRed,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (activeCast.errorMessage != null) {
+                Text(
+                    text = activeCast.errorMessage!!,
+                    color = Color(0xFFFF6B6B),
+                    fontSize = 13.sp,
+                )
+            }
+
+            Text(
+                text = "TVs Samsung, LG e DLNA",
+                color = TeleFlixColors.TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+
+            if (dlnaDevices.isEmpty()) {
+                Text(
+                    text = if (isScanning) {
+                        "Procurando Smart TVs na mesma rede Wi-Fi..."
+                    } else {
+                        "Nenhuma TV DLNA encontrada. Verifique se o celular e a TV estão no mesmo Wi-Fi."
+                    },
+                    color = TeleFlixColors.TextMuted,
+                    fontSize = 13.sp,
+                )
+            } else {
+                dlnaDevices.forEach { device ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(TeleFlixColors.SurfaceElevated, RoundedCornerShape(10.dp))
+                            .clickable {
+                                if (mediaRequest != null) {
+                                    castCoordinator.castToDlna(
+                                        device = device,
+                                        source = mediaRequest.source,
+                                        displayTitle = mediaRequest.displayTitle,
+                                        posterUrl = mediaRequest.posterUrl,
+                                        startPositionSec = mediaRequest.startPositionMs / 1000L,
+                                    )
+                                    Toast.makeText(context, "Enviando para ${device.friendlyName}...", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Abra um filme ou episódio para transmitir.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Default.Tv, contentDescription = null, tint = Color.White)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(device.friendlyName, color = Color.White, fontWeight = FontWeight.Medium)
+                            val sub = listOf(device.manufacturer, device.modelName)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" • ")
+                                .ifBlank { "Receptor DLNA" }
+                            Text(sub, color = TeleFlixColors.TextSecondary, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = TeleFlixColors.Divider)
+
+            Text(
+                text = "Chromecast e Android TV",
+                color = TeleFlixColors.TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+
+            if (castRoutes.isEmpty()) {
+                Text(
+                    text = "Nenhum dispositivo Google Cast detectado no momento.",
+                    color = TeleFlixColors.TextMuted,
+                    fontSize = 13.sp,
+                )
+            } else {
+                castRoutes.forEach { route ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(TeleFlixColors.SurfaceElevated, RoundedCornerShape(10.dp))
+                            .clickable {
+                                if (mediaRequest != null) {
+                                    castCoordinator.castToGoogleCast(
+                                        route = route,
+                                        source = mediaRequest.source,
+                                        displayTitle = mediaRequest.displayTitle,
+                                        posterUrl = mediaRequest.posterUrl,
+                                        startPositionMs = mediaRequest.startPositionMs,
+                                    )
+                                } else {
+                                    Toast.makeText(context, "Abra um filme ou episódio para transmitir.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Default.Cast, contentDescription = null, tint = Color.White)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(route.name, color = Color.White, fontWeight = FontWeight.Medium)
+                            Text(route.description, color = TeleFlixColors.TextSecondary, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = TeleFlixColors.Divider)
+
+            Text(
+                text = "Fire TV Stick / Navegador da TV",
+                color = TeleFlixColors.TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Card(
+                colors = CardDefaults.cardColors(containerColor = TeleFlixColors.SurfaceElevated),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.Web, contentDescription = null, tint = TeleFlixColors.PrimaryRed)
+                            Text(browserUrl, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                        IconButton(onClick = {
+                            if (mediaRequest != null) {
+                                castCoordinator.prepareStreamUrl(
+                                    mediaRequest.source,
+                                    mediaRequest.displayTitle,
+                                    mediaRequest.posterUrl,
+                                )
+                            }
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("TeleFlix URL", browserUrl))
+                            Toast.makeText(context, "Endereço copiado!", Toast.LENGTH_SHORT).show()
+                        }) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copiar", tint = Color.White)
+                        }
+                    }
+                    Text(
+                        text = "No Fire TV Stick, abra o Silk Browser neste endereço (ou instale AirScreen / VLC para ele aparecer acima como DLNA).",
+                        color = TeleFlixColors.TextSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
