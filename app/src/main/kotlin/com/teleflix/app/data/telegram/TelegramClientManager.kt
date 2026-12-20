@@ -321,7 +321,9 @@ class TelegramClientManager(
         when (res) {
             is TdlResult.Success -> {
                 val rawMessages = res.result.messages.filterNotNull()
-                val mapped = rawMessages.mapNotNull { mapMessage(it, topicTitles) }
+                val mapped = rawMessages.mapNotNull { msg ->
+                    runCatching { mapMessage(msg, topicTitles) }.getOrNull()
+                }
                 val oldestId = rawMessages.lastOrNull()?.id ?: 0L
                 HistoryPageResult(
                     mappedMessages = mapped,

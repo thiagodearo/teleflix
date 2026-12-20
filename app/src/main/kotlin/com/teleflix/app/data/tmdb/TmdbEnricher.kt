@@ -42,7 +42,9 @@ class TmdbEnricher(okHttpClient: OkHttpClient) {
         .build()
         .create(TmdbApi::class.java)
 
-    private val titleCache = ConcurrentHashMap<String, EnrichedTitleMetadata?>()
+    private class CachedTitle(val value: EnrichedTitleMetadata?)
+
+    private val titleCache = ConcurrentHashMap<String, CachedTitle>()
     private val seasonCache = ConcurrentHashMap<String, Map<Int, EnrichedEpisodeMetadata>>()
 
     fun clearSessionCache() {
@@ -57,8 +59,7 @@ class TmdbEnricher(okHttpClient: OkHttpClient) {
     ): EnrichedTitleMetadata? {
         if (apiKey.isBlank() || parsed.cleanTitle.length < 2) return null
         val cacheKey = "${parsed.mediaType.name}|${parsed.cleanTitle.lowercase(Locale.ROOT)}|${parsed.year ?: 0}|$language"
-        titleCache[cacheKey]?.let { return it }
-        if (titleCache.containsKey(cacheKey)) return null
+        titleCache[cacheKey]?.let { return it.value }
 
         val result = try {
             if (parsed.mediaType == MediaType.MOVIE) {
@@ -70,7 +71,7 @@ class TmdbEnricher(okHttpClient: OkHttpClient) {
             null
         }
 
-        titleCache[cacheKey] = result
+        titleCache[cacheKey] = CachedTitle(result)
         return result
     }
 

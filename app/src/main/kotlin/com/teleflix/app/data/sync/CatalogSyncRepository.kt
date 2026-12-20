@@ -269,6 +269,9 @@ class CatalogSyncRepository(
                                 )
                                 catalogDao.upsertSource(sourceEntity)
                                 totalVideosIndexed++
+                                if (totalVideosIndexed % 10 == 0) {
+                                    _syncStatus.value = _syncStatus.value.copy(videosIndexed = totalVideosIndexed)
+                                }
                             }
                         }
                     }
@@ -288,7 +291,9 @@ class CatalogSyncRepository(
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (e: Exception) {
-                    val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                    val frame = e.stackTrace.firstOrNull()?.let { "${it.fileName}:${it.lineNumber}" }.orEmpty()
+                    val detail = e.message?.takeIf { it.isNotBlank() }
+                        ?: "${e.javaClass.simpleName}${if (frame.isNotBlank()) " ($frame)" else ""}"
                     channelErrors.add("${channel.title}: $detail")
                     _syncStatus.value = _syncStatus.value.copy(processedChannels = index + 1)
                 }
