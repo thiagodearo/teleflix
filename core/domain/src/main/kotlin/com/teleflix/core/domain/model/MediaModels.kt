@@ -1,12 +1,21 @@
 package com.teleflix.core.domain.model
 
+enum class ChannelCategory {
+    MOVIES_SERIES,
+    COURSES,
+    LIBRARY,
+}
+
 enum class MediaType {
     MOVIE,
     SERIES,
+    COURSE,
+    BOOK,
 }
 
 enum class RawMessageKind {
     VIDEO,
+    DOCUMENT,
     PHOTO,
     TEXT,
     OTHER,

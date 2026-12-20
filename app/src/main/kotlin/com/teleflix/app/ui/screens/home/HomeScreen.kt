@@ -28,12 +28,17 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -53,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +73,12 @@ import com.teleflix.app.ui.theme.TeleFlixColors
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+private enum class HomeSectionMode(val label: String, val icon: ImageVector) {
+    STREAMING("Filmes & Séries", Icons.Default.Movie),
+    COURSES("Cursos", Icons.Default.School),
+    LIBRARY("Biblioteca", Icons.Default.MenuBook),
+}
+
 private enum class HomeFilter(val label: String) {
     ALL("Todos"),
     MOVIES("Filmes"),
@@ -74,11 +86,20 @@ private enum class HomeFilter(val label: String) {
     FAVORITES("Minha Lista"),
 }
 
+private enum class LibraryFilter(val label: String) {
+    ALL("Todos"),
+    PDF("PDF"),
+    EPUB("EPUB"),
+    OTHERS("Outros"),
+    FAVORITES("Favoritos"),
+}
+
 @Composable
 fun HomeScreen(
     container: AppContainer,
     onOpenDetail: (String) -> Unit,
     onPlaySource: (String) -> Unit,
+    onOpenDocument: (String) -> Unit,
     onOpenChannels: () -> Unit,
     onOpenCast: () -> Unit,
 ) {
@@ -86,8 +107,12 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val allTitles by container.catalogDao.observeAllTitles().collectAsState(initial = emptyList())
     val continueWatching by container.catalogDao.observeContinueWatching().collectAsState(initial = emptyList())
+    val continueReading by container.catalogDao.observeContinueReading().collectAsState(initial = emptyList())
     val updateState by container.updateManager.state.collectAsState()
+
+    var selectedMode by remember { mutableStateOf(HomeSectionMode.STREAMING) }
     var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
+    var selectedLibraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
 
     val openContactTelegram: () -> Unit = {
         runCatching {
@@ -95,22 +120,44 @@ fun HomeScreen(
         }
     }
 
-    val filteredTitles = remember(allTitles, selectedFilter) {
+    val streamingTitles = remember(allTitles) {
+        allTitles.filter { it.mediaType == "MOVIE" || it.mediaType == "SERIES" }
+    }
+    val courseTitles = remember(allTitles) {
+        allTitles.filter { it.mediaType == "COURSE" }
+    }
+    val bookTitles = remember(allTitles) {
+        allTitles.filter { it.mediaType == "BOOK" }
+    }
+
+    val filteredStreaming = remember(streamingTitles, selectedFilter) {
         when (selectedFilter) {
-            HomeFilter.ALL -> allTitles
-            HomeFilter.MOVIES -> allTitles.filter { it.mediaType == "MOVIE" }
-            HomeFilter.SERIES -> allTitles.filter { it.mediaType == "SERIES" }
-            HomeFilter.FAVORITES -> allTitles.filter { it.isFavorite }
+            HomeFilter.ALL -> streamingTitles
+            HomeFilter.MOVIES -> streamingTitles.filter { it.mediaType == "MOVIE" }
+            HomeFilter.SERIES -> streamingTitles.filter { it.mediaType == "SERIES" }
+            HomeFilter.FAVORITES -> streamingTitles.filter { it.isFavorite }
         }
     }
 
-    val heroItem = remember(filteredTitles) {
-        filteredTitles.firstOrNull { !it.backdropUrl.isNullOrBlank() } ?: filteredTitles.firstOrNull()
+    val filteredBooks = remember(bookTitles, selectedLibraryFilter) {
+        when (selectedLibraryFilter) {
+            LibraryFilter.ALL -> bookTitles
+            LibraryFilter.PDF -> bookTitles.filter { it.genres.any { g -> g.equals("PDF", ignoreCase = true) } }
+            LibraryFilter.EPUB -> bookTitles.filter { it.genres.any { g -> g.equals("EPUB", ignoreCase = true) } }
+            LibraryFilter.OTHERS -> bookTitles.filter { b ->
+                b.genres.none { it.equals("PDF", ignoreCase = true) || it.equals("EPUB", ignoreCase = true) }
+            }
+            LibraryFilter.FAVORITES -> bookTitles.filter { it.isFavorite }
+        }
     }
 
-    val genreSections = remember(filteredTitles) {
+    val heroItem = remember(filteredStreaming) {
+        filteredStreaming.firstOrNull { !it.backdropUrl.isNullOrBlank() } ?: filteredStreaming.firstOrNull()
+    }
+
+    val genreSections = remember(filteredStreaming) {
         val map = linkedMapOf<String, MutableList<CatalogTitleEntity>>()
-        for (item in filteredTitles) {
+        for (item in filteredStreaming) {
             val genres = item.genres.ifEmpty { listOf("Do Telegram") }
             for (g in genres.take(2)) {
                 map.getOrPut(g) { mutableListOf() }.add(item)
@@ -119,88 +166,220 @@ fun HomeScreen(
         map.entries.filter { it.value.size >= 2 }.take(8)
     }
 
+    val streamingContinue = remember(continueWatching) {
+        continueWatching.filter { it.title.mediaType == "MOVIE" || it.title.mediaType == "SERIES" }
+    }
+    val courseContinue = remember(continueWatching) {
+        continueWatching.filter { it.title.mediaType == "COURSE" }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(TeleFlixColors.Background),
     ) {
-        if (allTitles.isEmpty()) {
-            EmptyCatalogView(
-                onOpenChannels = onOpenChannels,
-                onOpenCast = onOpenCast,
-                onContactClick = openContactTelegram,
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 100.dp),
-            ) {
-                if (heroItem != null) {
-                    item(key = "hero") {
-                        HeroBanner(
-                            item = heroItem,
-                            onPlayClick = {
-                                scope.launch {
-                                    val firstSource = container.catalogDao.getSourcesForTitle(heroItem.id).firstOrNull()
-                                    if (firstSource != null) onPlaySource(firstSource.id) else onOpenDetail(heroItem.id)
-                                }
-                            },
-                            onDetailClick = { onOpenDetail(heroItem.id) },
-                            onToggleFavorite = {
-                                scope.launch { container.catalogDao.setFavorite(heroItem.id, !heroItem.isFavorite) }
-                            },
-                        )
-                    }
+        when (selectedMode) {
+            HomeSectionMode.STREAMING -> {
+                if (streamingTitles.isEmpty()) {
+                    EmptyCatalogView(
+                        title = "Nenhum filme ou série ainda",
+                        subtitle = "Vá em Canais, ative seus grupos de Filmes/Séries do Telegram e toque em Sincronizar Agora.",
+                        buttonText = "Escolher canais de Filmes/Séries",
+                        onOpenChannels = onOpenChannels,
+                        onOpenCast = onOpenCast,
+                        onContactClick = openContactTelegram,
+                    )
                 } else {
-                    item { Spacer(Modifier.height(110.dp)) }
-                }
-
-                if (continueWatching.isNotEmpty() && selectedFilter == HomeFilter.ALL) {
-                    item(key = "continue") {
-                        SectionHeader("Continuar assistindo")
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(continueWatching, key = { it.progress.sourceId }) { entry ->
-                                ContinueWatchingCard(
-                                    item = entry,
-                                    onClick = { onPlaySource(entry.source.id) },
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 100.dp),
+                    ) {
+                        if (heroItem != null) {
+                            item(key = "hero") {
+                                HeroBanner(
+                                    item = heroItem,
+                                    onPlayClick = {
+                                        scope.launch {
+                                            val firstSource = container.catalogDao.getSourcesForTitle(heroItem.id).firstOrNull()
+                                            if (firstSource != null) onPlaySource(firstSource.id) else onOpenDetail(heroItem.id)
+                                        }
+                                    },
+                                    onDetailClick = { onOpenDetail(heroItem.id) },
+                                    onToggleFavorite = {
+                                        scope.launch { container.catalogDao.setFavorite(heroItem.id, !heroItem.isFavorite) }
+                                    },
                                 )
                             }
+                        } else {
+                            item { Spacer(Modifier.height(165.dp)) }
                         }
-                        Spacer(Modifier.height(20.dp))
+
+                        if (streamingContinue.isNotEmpty() && selectedFilter == HomeFilter.ALL) {
+                            item(key = "continue") {
+                                SectionHeader("Continuar assistindo")
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(streamingContinue, key = { it.progress.sourceId }) { entry ->
+                                        ContinueWatchingCard(
+                                            item = entry,
+                                            onClick = { onPlaySource(entry.source.id) },
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(20.dp))
+                            }
+                        }
+
+                        item(key = "recent") {
+                            SectionHeader("Adicionados recentemente")
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(filteredStreaming.take(20), key = { it.id }) { title ->
+                                    PosterCard(item = title, onClick = { onOpenDetail(title.id) })
+                                }
+                            }
+                            Spacer(Modifier.height(20.dp))
+                        }
+
+                        items(genreSections, key = { it.key }) { (genre, itemsForGenre) ->
+                            SectionHeader(genre)
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(itemsForGenre.take(20), key = { "${genre}_${it.id}" }) { title ->
+                                    PosterCard(item = title, onClick = { onOpenDetail(title.id) })
+                                }
+                            }
+                            Spacer(Modifier.height(20.dp))
+                        }
+
+                        item(key = "contact_footer") {
+                            ContactFooter(onClick = openContactTelegram)
+                        }
                     }
                 }
+            }
 
-                item(key = "recent") {
-                    SectionHeader("Adicionados recentemente")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            HomeSectionMode.COURSES -> {
+                if (courseTitles.isEmpty()) {
+                    EmptyCatalogView(
+                        title = "Nenhum curso sincronizado",
+                        subtitle = "Vá em Canais, marque seus grupos de aulas como 'Cursos', ative a chavinha e toque em Sincronizar Agora.",
+                        buttonText = "Ativar grupos de Cursos",
+                        onOpenChannels = onOpenChannels,
+                        onOpenCast = onOpenCast,
+                        onContactClick = openContactTelegram,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 148.dp, bottom = 100.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(filteredTitles.take(20), key = { it.id }) { title ->
-                            PosterCard(item = title, onClick = { onOpenDetail(title.id) })
+                        if (courseContinue.isNotEmpty()) {
+                            item(key = "continue_course") {
+                                SectionHeader("Continuar estudando")
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(courseContinue, key = { it.progress.sourceId }) { entry ->
+                                        ContinueWatchingCard(
+                                            item = entry,
+                                            onClick = { onPlaySource(entry.source.id) },
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                        }
+
+                        item(key = "courses_header") {
+                            SectionHeader("Meus Cursos (${courseTitles.size})")
+                        }
+
+                        items(courseTitles, key = { it.id }) { course ->
+                            CourseCard(
+                                course = course,
+                                onClick = { onOpenDetail(course.id) },
+                            )
+                        }
+
+                        item(key = "contact_footer_courses") {
+                            ContactFooter(onClick = openContactTelegram)
                         }
                     }
-                    Spacer(Modifier.height(20.dp))
                 }
+            }
 
-                items(genreSections, key = { it.key }) { (genre, itemsForGenre) ->
-                    SectionHeader(genre)
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            HomeSectionMode.LIBRARY -> {
+                if (bookTitles.isEmpty()) {
+                    EmptyCatalogView(
+                        title = "Sua biblioteca está vazia",
+                        subtitle = "Vá em Canais, marque grupos de PDFs/eBooks como 'Biblioteca', ative e toque em Sincronizar Agora.",
+                        buttonText = "Ativar grupos de Biblioteca",
+                        onOpenChannels = onOpenChannels,
+                        onOpenCast = onOpenCast,
+                        onContactClick = openContactTelegram,
+                    )
+                } else {
+                    val bookRows = remember(filteredBooks) { filteredBooks.chunked(3) }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 188.dp, bottom = 100.dp),
                     ) {
-                        items(itemsForGenre.take(20), key = { "${genre}_${it.id}" }) { title ->
-                            PosterCard(item = title, onClick = { onOpenDetail(title.id) })
+                        if (continueReading.isNotEmpty() && selectedLibraryFilter == LibraryFilter.ALL) {
+                            item(key = "continue_reading") {
+                                SectionHeader("Continuar lendo")
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(continueReading, key = { it.progress.sourceId }) { entry ->
+                                        ContinueReadingCard(
+                                            item = entry,
+                                            onClick = { onOpenDocument(entry.source.id) },
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(18.dp))
+                            }
+                        }
+
+                        item(key = "library_header") {
+                            SectionHeader("Biblioteca (${filteredBooks.size})")
+                        }
+
+                        items(bookRows) { rowItems ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                rowItems.forEach { book ->
+                                    BookGridCard(
+                                        item = book,
+                                        onClick = { onOpenDetail(book.id) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat(3 - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+
+                        item(key = "contact_footer_library") {
+                            Spacer(Modifier.height(12.dp))
+                            ContactFooter(onClick = openContactTelegram)
                         }
                     }
-                    Spacer(Modifier.height(20.dp))
-                }
-
-                item(key = "contact_footer") {
-                    ContactFooter(onClick = openContactTelegram)
                 }
             }
         }
@@ -211,7 +390,7 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color(0xE60B0B0F), Color(0x800B0B0F), Color.Transparent),
+                        colors = listOf(Color(0xF20B0B0F), Color(0xCC0B0B0F), Color.Transparent),
                     ),
                 )
                 .statusBarsPadding()
@@ -258,13 +437,63 @@ fun HomeScreen(
                     }
                 }
             }
-            if (allTitles.isNotEmpty()) {
+
+            // Primary Hub Mode Switcher
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(HomeSectionMode.entries) { mode ->
+                    val count = when (mode) {
+                        HomeSectionMode.STREAMING -> streamingTitles.size
+                        HomeSectionMode.COURSES -> courseTitles.size
+                        HomeSectionMode.LIBRARY -> bookTitles.size
+                    }
+                    val label = if (count > 0) "${mode.label} ($count)" else mode.label
+                    FilterChip(
+                        selected = selectedMode == mode,
+                        onClick = { selectedMode = mode },
+                        leadingIcon = {
+                            Icon(
+                                mode.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = TeleFlixColors.PrimaryRed,
+                            selectedLabelColor = Color.White,
+                            selectedLeadingIconColor = Color.White,
+                            containerColor = Color(0x9914141B),
+                            labelColor = TeleFlixColors.TextSecondary,
+                            iconColor = TeleFlixColors.TextSecondary,
+                        ),
+                    )
+                }
+            }
+
+            // Secondary filters per mode
+            if (selectedMode == HomeSectionMode.STREAMING && streamingTitles.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(HomeFilter.entries) { filter ->
                         FilterChip(
                             selected = selectedFilter == filter,
                             onClick = { selectedFilter = filter },
-                            label = { Text(filter.label, fontSize = 12.sp) },
+                            label = { Text(filter.label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color.White,
+                                selectedLabelColor = Color.Black,
+                                containerColor = Color(0x6614141B),
+                                labelColor = Color.White,
+                            ),
+                        )
+                    }
+                }
+            } else if (selectedMode == HomeSectionMode.LIBRARY && bookTitles.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(LibraryFilter.entries) { filter ->
+                        FilterChip(
+                            selected = selectedLibraryFilter == filter,
+                            onClick = { selectedLibraryFilter = filter },
+                            label = { Text(filter.label, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = Color.White,
                                 selectedLabelColor = Color.Black,
@@ -280,6 +509,212 @@ fun HomeScreen(
 }
 
 @Composable
+private fun CourseCard(
+    course: CatalogTitleEntity,
+    onClick: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = TeleFlixColors.Surface),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(96.dp)
+                    .aspectRatio(16f / 10f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(TeleFlixColors.SurfaceElevated),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!course.displayPoster.isNullOrBlank()) {
+                    AsyncImage(
+                        model = course.displayPoster,
+                        contentDescription = course.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        Icons.Default.School,
+                        contentDescription = null,
+                        tint = TeleFlixColors.PrimaryRed,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = course.title,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = course.synopsis?.takeIf { it.isNotBlank() } ?: "Toque para ver módulos e aulas",
+                    color = TeleFlixColors.TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun ContinueReadingCard(
+    item: ContinueWatchingItem,
+    onClick: () -> Unit,
+) {
+    val page = item.progress.positionMs
+    val total = item.progress.durationMs
+    val pct = if (total > 0L) (page.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+
+    Column(
+        modifier = Modifier
+            .width(120.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(TeleFlixColors.SurfaceElevated),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!item.title.displayPoster.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.title.displayPoster,
+                    contentDescription = item.title.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    Icons.Default.MenuBook,
+                    contentDescription = null,
+                    tint = TeleFlixColors.PrimaryRed,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+            if (total > 0L) {
+                LinearProgressIndicator(
+                    progress = { pct },
+                    color = TeleFlixColors.PrimaryRed,
+                    trackColor = Color(0x66FFFFFF),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = item.title.title,
+            color = Color.White,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (total > 0L) {
+            Text(
+                text = "Pág. $page / $total",
+                color = TeleFlixColors.TextSecondary,
+                fontSize = 10.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookGridCard(
+    item: CatalogTitleEntity,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val format = item.genres.firstOrNull() ?: "PDF"
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(TeleFlixColors.SurfaceElevated),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!item.displayPoster.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.displayPoster,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(8.dp),
+                ) {
+                    Icon(
+                        Icons.Default.MenuBook,
+                        contentDescription = null,
+                        tint = TeleFlixColors.PrimaryRed,
+                        modifier = Modifier.size(34.dp),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = item.title,
+                        color = TeleFlixColors.TextSecondary,
+                        fontSize = 10.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .background(TeleFlixColors.PrimaryRed, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = format,
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = item.title,
+            color = TeleFlixColors.TextPrimary,
+            fontSize = 12.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun HeroBanner(
     item: CatalogTitleEntity,
     onPlayClick: () -> Unit,
@@ -289,7 +724,7 @@ private fun HeroBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(470.dp)
+            .height(490.dp)
             .clickable(onClick = onDetailClick),
     ) {
         AsyncImage(
@@ -304,7 +739,7 @@ private fun HeroBanner(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x550B0B0F),
+                            Color(0x770B0B0F),
                             Color.Transparent,
                             Color(0xCC0B0B0F),
                             TeleFlixColors.Background,
@@ -497,10 +932,10 @@ private fun ContinueWatchingCard(
             )
         }
         Spacer(Modifier.height(4.dp))
-        val subtitle = if (item.source.episodeNumber != null) {
-            "${item.title.title} • T${item.source.seasonNumber ?: 1}E${item.source.episodeNumber}"
-        } else {
-            item.title.title
+        val subtitle = when {
+            item.title.mediaType == "COURSE" -> item.source.episodeName ?: item.title.title
+            item.source.episodeNumber != null -> "${item.title.title} • T${item.source.seasonNumber ?: 1}E${item.source.episodeNumber}"
+            else -> item.title.title
         }
         Text(
             text = subtitle,
@@ -514,6 +949,9 @@ private fun ContinueWatchingCard(
 
 @Composable
 private fun EmptyCatalogView(
+    title: String,
+    subtitle: String,
+    buttonText: String,
     onOpenChannels: () -> Unit,
     onOpenCast: () -> Unit,
     onContactClick: () -> Unit,
@@ -521,19 +959,20 @@ private fun EmptyCatalogView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(32.dp),
+            .padding(horizontal = 32.dp)
+            .padding(top = 120.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "Seu catálogo está vazio",
+            text = title,
             color = TeleFlixColors.TextPrimary,
-            fontSize = 22.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Vá em Canais, ative os canais de filmes e séries do seu Telegram e toque em Sincronizar Agora.",
+            text = subtitle,
             color = TeleFlixColors.TextSecondary,
             fontSize = 14.sp,
         )
@@ -542,7 +981,7 @@ private fun EmptyCatalogView(
             onClick = onOpenChannels,
             colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
         ) {
-            Text("Escolher canais do Telegram", fontWeight = FontWeight.Bold)
+            Text(buttonText, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
         OutlinedButton(onClick = onOpenCast) {

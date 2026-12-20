@@ -17,6 +17,7 @@ data class ChannelEntity(
     val lastSyncedAt: Long = 0L,
     val videoCount: Int = 0,
     val photoLocalPath: String? = null,
+    val category: String = "MOVIES_SERIES", // "MOVIES_SERIES", "COURSES", "LIBRARY"
 )
 
 @Entity(
@@ -91,7 +92,12 @@ data class MediaSourceEntity(
     val quality: String? = null,
     val audioTagsCsv: String = "",
     val messageDate: Int = 0,
+    val contentKind: String = "VIDEO", // "VIDEO" or "DOCUMENT"
+    val moduleName: String? = null,
 ) {
+    val isDocument: Boolean
+        get() = contentKind == "DOCUMENT"
+
     val audioTags: List<String>
         get() = audioTagsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
 

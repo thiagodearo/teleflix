@@ -1,5 +1,6 @@
 package com.teleflix.core.domain.parser
 
+import com.teleflix.core.domain.model.ChannelCategory
 import com.teleflix.core.domain.model.MediaType
 import com.teleflix.core.domain.model.ParsedMediaInfo
 import java.util.Locale
@@ -8,6 +9,18 @@ object MediaFilenameParser {
 
     private val videoExtensions = setOf(
         "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "ts", "m2ts", "mpg", "mpeg",
+    )
+
+    private val documentExtensions = setOf(
+        "pdf", "epub", "mobi", "azw", "azw3", "cbz", "cbr", "docx", "doc", "pptx", "ppt", "txt",
+    )
+
+    private val courseChannelKeywords = Regex(
+        """(?iu)\b(curso|cursos|aula|aulas|m[oó]dulo|m[eé]todo|m[eé]todos|aluno|alunos|treinamento|mentoria|bootcamp|masterclass|forma[cç][aã]o|academia|escola|workshop)\b""",
+    )
+
+    private val libraryChannelKeywords = Regex(
+        """(?iu)\b(pdf|pdfs|ebook|ebooks|e-book|e-books|livro|livros|book|books|biblioteca|mang[aá]|mang[aá]s|hq|hqs|quadrinho|quadrinhos|apostila|apostilas|leitura|kindle)\b""",
     )
 
     private val genericNamePatterns = listOf(
@@ -66,6 +79,78 @@ object MediaFilenameParser {
         }
         val ext = extractExtension(fileName)
         return ext != null && ext in videoExtensions
+    }
+
+    fun isLibraryDocument(mimeType: String?, fileName: String?): Boolean {
+        val lowerMime = mimeType?.lowercase(Locale.ROOT).orEmpty()
+        if (
+            lowerMime == "application/pdf" ||
+            lowerMime == "application/epub+zip" ||
+            lowerMime == "application/x-mobipocket-ebook" ||
+            lowerMime == "application/vnd.amazon.ebook" ||
+            lowerMime == "application/vnd.comicbook+zip" ||
+            lowerMime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+            lowerMime == "application/vnd.openxmlformats-officedocument.presentationml.presentation" ||
+            lowerMime == "application/msword"
+        ) {
+            return true
+        }
+        val ext = extractExtension(fileName)
+        return ext != null && ext in documentExtensions
+    }
+
+    fun extractDocumentFormat(fileName: String?, mimeType: String?): String {
+        val ext = extractExtension(fileName)?.uppercase(Locale.ROOT)
+        if (!ext.isNullOrBlank() && ext.lowercase(Locale.ROOT) in documentExtensions) {
+            return ext
+        }
+        val lowerMime = mimeType?.lowercase(Locale.ROOT).orEmpty()
+        return when {
+            lowerMime.contains("pdf") -> "PDF"
+            lowerMime.contains("epub") -> "EPUB"
+            lowerMime.contains("mobi") -> "MOBI"
+            lowerMime.contains("word") -> "DOCX"
+            lowerMime.contains("presentation") -> "PPTX"
+            else -> "DOC"
+        }
+    }
+
+    fun guessChannelCategory(channelTitle: String): ChannelCategory {
+        val normalized = channelTitle.trim()
+        return when {
+            libraryChannelKeywords.containsMatchIn(normalized) -> ChannelCategory.LIBRARY
+            courseChannelKeywords.containsMatchIn(normalized) -> ChannelCategory.COURSES
+            else -> ChannelCategory.MOVIES_SERIES
+        }
+    }
+
+    fun cleanDocumentTitle(fileName: String?, caption: String = ""): String {
+        val rawName = stripExtension(fileName?.trim().orEmpty())
+            .replace('_', ' ')
+            .replace(urlOrHandlePattern, " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', '-', '_', '.', '|')
+
+        val captionLine = caption.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { line ->
+                line.length >= 2 &&
+                    !line.startsWith("http", ignoreCase = true) &&
+                    !line.startsWith("@") &&
+                    !line.startsWith("#")
+            }
+            ?.replace(urlOrHandlePattern, " ")
+            ?.replace(Regex("""\s+"""), " ")
+            ?.trim(' ', '-', '_', '.', '|')
+            .orEmpty()
+
+        val nameLooksGeneric = rawName.length < 3 || isGenericFilename(rawName)
+        return when {
+            !nameLooksGeneric -> rawName.take(120)
+            captionLine.isNotBlank() -> captionLine.take(120)
+            rawName.isNotBlank() -> rawName.take(120)
+            else -> "Documento sem título"
+        }
     }
 
     fun parse(
@@ -380,7 +465,7 @@ object MediaFilenameParser {
 
     private fun stripExtension(fileName: String): String {
         val ext = extractExtension(fileName) ?: return fileName
-        return if (ext in videoExtensions) {
+        return if (ext in videoExtensions || ext in documentExtensions) {
             fileName.substring(0, fileName.length - ext.length - 1)
         } else {
             fileName

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,6 +113,8 @@ fun PlayerScreen(
     var showControls by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var showTracksDialog by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
+    val speedOptions = remember { listOf(1f, 1.25f, 1.5f, 1.75f, 2f) }
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
@@ -160,9 +164,16 @@ fun PlayerScreen(
 
         if (loadedTitle?.mediaType == "SERIES") {
             val allSources = container.catalogDao.getSourcesForTitle(loadedTitle.id)
+                .filter { !it.isDocument }
                 .sortedWith(compareBy({ it.seasonNumber ?: 1 }, { it.episodeNumber ?: 0 }, { it.messageDate }))
             val idx = allSources.indexOfFirst { it.id == loadedSource.id }
             nextEpisode = if (idx >= 0 && idx + 1 < allSources.size) allSources[idx + 1] else null
+        } else if (loadedTitle?.mediaType == "COURSE") {
+            val allLessons = container.catalogDao.getSourcesForTitle(loadedTitle.id)
+                .filter { !it.isDocument }
+                .sortedWith(compareBy({ it.messageDate }, { it.messageId }))
+            val idx = allLessons.indexOfFirst { it.id == loadedSource.id }
+            nextEpisode = if (idx >= 0 && idx + 1 < allLessons.size) allLessons[idx + 1] else null
         } else {
             nextEpisode = null
         }
@@ -447,6 +458,19 @@ fun PlayerScreen(
                                 Icon(Icons.Default.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Bloquear", color = Color.White)
+                            }
+                            TextButton(
+                                onClick = {
+                                    val nextIdx = (speedOptions.indexOf(playbackSpeed) + 1) % speedOptions.size
+                                    val nextSpeed = speedOptions[nextIdx]
+                                    playbackSpeed = nextSpeed
+                                    exoPlayer.setPlaybackSpeed(nextSpeed)
+                                },
+                            ) {
+                                Icon(Icons.Default.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                val speedText = if (playbackSpeed % 1f == 0f) "${playbackSpeed.toInt()}x" else "${playbackSpeed}x"
+                                Text(speedText, color = Color.White, fontWeight = FontWeight.Bold)
                             }
                             TextButton(onClick = { showTracksDialog = true }) {
                                 Icon(Icons.Default.Subtitles, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))

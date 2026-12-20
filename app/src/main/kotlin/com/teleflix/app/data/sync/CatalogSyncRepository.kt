@@ -7,9 +7,12 @@ import com.teleflix.app.data.local.MediaSourceEntity
 import com.teleflix.app.data.prefs.UserSettingsRepository
 import com.teleflix.app.data.telegram.TelegramClientManager
 import com.teleflix.app.data.tmdb.TmdbEnricher
+import com.teleflix.core.domain.model.ChannelCategory
 import com.teleflix.core.domain.model.MediaType
+import com.teleflix.core.domain.model.RawMessageKind
 import com.teleflix.core.domain.model.RawTelegramMessage
 import com.teleflix.core.domain.parser.ChannelMessageGrouper
+import com.teleflix.core.domain.parser.MediaFilenameParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +69,7 @@ class CatalogSyncRepository(
                     lastSyncedAt = existing?.lastSyncedAt ?: 0L,
                     videoCount = existing?.videoCount ?: 0,
                     photoLocalPath = existing?.photoLocalPath,
+                    category = existing?.category ?: MediaFilenameParser.guessChannelCategory(info.title).name,
                 )
             }
             channelDao.upsertAll(entities)
@@ -150,103 +154,123 @@ class CatalogSyncRepository(
                         return@forEachIndexed
                     }
 
-                    val groupedEntries = ChannelMessageGrouper.group(collectedMessages)
                     var highestMessageId = channel.lastSyncedMessageId
+                    val category = runCatching { ChannelCategory.valueOf(channel.category) }
+                        .getOrDefault(ChannelCategory.MOVIES_SERIES)
 
-                    for (entry in groupedEntries) {
-                        val videoMsg = entry.videoMessage
-                        val fileId = videoMsg.fileId ?: continue
-                        val remoteFileId = videoMsg.remoteFileId.orEmpty()
-                        if (videoMsg.messageId > highestMessageId) {
-                            highestMessageId = videoMsg.messageId
+                    when (category) {
+                        ChannelCategory.COURSES -> {
+                            val indexed = syncCourseChannel(channel, collectedMessages)
+                            totalVideosIndexed += indexed.first
+                            if (indexed.second > highestMessageId) highestMessageId = indexed.second
                         }
 
-                        val enriched = if (settings.hasTmdbKey) {
-                            tmdbEnricher.enrichTitle(entry.parsed, settings.tmdbApiKey, settings.tmdbLanguage)
-                        } else {
-                            null
+                        ChannelCategory.LIBRARY -> {
+                            val indexed = syncLibraryChannel(channel, collectedMessages)
+                            totalVideosIndexed += indexed.first
+                            if (indexed.second > highestMessageId) highestMessageId = indexed.second
                         }
 
-                        val titleId = if (enriched != null) {
-                            "${entry.parsed.mediaType.name.lowercase(Locale.ROOT)}_tmdb_${enriched.tmdbId}"
-                        } else {
-                            "${entry.parsed.mediaType.name.lowercase(Locale.ROOT)}_${slugify(entry.parsed.cleanTitle)}_${entry.parsed.year ?: 0}"
+                        ChannelCategory.MOVIES_SERIES -> {
+                            val groupedEntries = ChannelMessageGrouper.group(collectedMessages)
+
+                            for (entry in groupedEntries) {
+                                val videoMsg = entry.videoMessage
+                                val fileId = videoMsg.fileId ?: continue
+                                val remoteFileId = videoMsg.remoteFileId.orEmpty()
+                                if (videoMsg.messageId > highestMessageId) {
+                                    highestMessageId = videoMsg.messageId
+                                }
+
+                                val enriched = if (settings.hasTmdbKey) {
+                                    tmdbEnricher.enrichTitle(entry.parsed, settings.tmdbApiKey, settings.tmdbLanguage)
+                                } else {
+                                    null
+                                }
+
+                                val titleId = if (enriched != null) {
+                                    "${entry.parsed.mediaType.name.lowercase(Locale.ROOT)}_tmdb_${enriched.tmdbId}"
+                                } else {
+                                    "${entry.parsed.mediaType.name.lowercase(Locale.ROOT)}_${slugify(entry.parsed.cleanTitle)}_${entry.parsed.year ?: 0}"
+                                }
+
+                                val existingTitle = catalogDao.getTitleById(titleId)
+                                var fallbackPosterPath = existingTitle?.telegramPosterPath
+                                val posterPhotoFileId = entry.posterPhotoFileId
+                                if (enriched?.posterUrl == null && fallbackPosterPath == null && posterPhotoFileId != null) {
+                                    fallbackPosterPath = telegramClient.downloadThumbnail(posterPhotoFileId)
+                                }
+
+                                val now = System.currentTimeMillis()
+                                val titleEntity = CatalogTitleEntity(
+                                    id = titleId,
+                                    mediaType = entry.parsed.mediaType.name,
+                                    title = enriched?.title?.ifBlank { entry.parsed.cleanTitle } ?: entry.parsed.cleanTitle,
+                                    originalTitle = enriched?.originalTitle ?: existingTitle?.originalTitle,
+                                    synopsis = enriched?.synopsis ?: entry.synopsisFromTelegram ?: existingTitle?.synopsis,
+                                    year = enriched?.year ?: entry.parsed.year ?: existingTitle?.year,
+                                    tmdbId = enriched?.tmdbId ?: existingTitle?.tmdbId,
+                                    rating = enriched?.rating ?: existingTitle?.rating,
+                                    genresCsv = if (!enriched?.genres.isNullOrEmpty()) {
+                                        enriched.genres.joinToString(",")
+                                    } else {
+                                        existingTitle?.genresCsv.orEmpty()
+                                    },
+                                    posterUrl = enriched?.posterUrl ?: existingTitle?.posterUrl,
+                                    backdropUrl = enriched?.backdropUrl ?: existingTitle?.backdropUrl,
+                                    telegramPosterFileId = entry.posterPhotoFileId ?: existingTitle?.telegramPosterFileId,
+                                    telegramPosterPath = fallbackPosterPath,
+                                    isFavorite = existingTitle?.isFavorite ?: false,
+                                    addedAt = existingTitle?.addedAt ?: now,
+                                    updatedAt = now,
+                                )
+                                catalogDao.upsertTitle(titleEntity)
+
+                                val episodeMeta = if (
+                                    entry.parsed.mediaType == MediaType.SERIES &&
+                                    enriched != null &&
+                                    entry.parsed.seasonNumber != null &&
+                                    entry.parsed.episodeNumber != null &&
+                                    settings.hasTmdbKey
+                                ) {
+                                    tmdbEnricher.enrichEpisode(
+                                        tmdbTvId = enriched.tmdbId,
+                                        seasonNumber = entry.parsed.seasonNumber!!,
+                                        episodeNumber = entry.parsed.episodeNumber!!,
+                                        apiKey = settings.tmdbApiKey,
+                                        language = settings.tmdbLanguage,
+                                    )
+                                } else {
+                                    null
+                                }
+
+                                val sourceId = "${channel.chatId}_${videoMsg.messageId}"
+                                val sourceEntity = MediaSourceEntity(
+                                    id = sourceId,
+                                    titleId = titleId,
+                                    chatId = channel.chatId,
+                                    messageId = videoMsg.messageId,
+                                    topicId = videoMsg.topicId,
+                                    seasonNumber = entry.parsed.seasonNumber,
+                                    episodeNumber = entry.parsed.episodeNumber,
+                                    episodeName = episodeMeta?.episodeName,
+                                    episodeOverview = episodeMeta?.episodeOverview,
+                                    episodeStillUrl = episodeMeta?.episodeStillUrl,
+                                    telegramFileId = fileId,
+                                    telegramRemoteFileId = remoteFileId,
+                                    fileName = videoMsg.fileName ?: "video_${videoMsg.messageId}.mp4",
+                                    mimeType = videoMsg.mimeType ?: "video/mp4",
+                                    fileSize = videoMsg.fileSize,
+                                    durationSec = videoMsg.durationSec,
+                                    quality = entry.parsed.quality,
+                                    audioTagsCsv = entry.parsed.audioTags.joinToString(","),
+                                    messageDate = videoMsg.dateEpochSec,
+                                    contentKind = "VIDEO",
+                                )
+                                catalogDao.upsertSource(sourceEntity)
+                                totalVideosIndexed++
+                            }
                         }
-
-                        val existingTitle = catalogDao.getTitleById(titleId)
-                        var fallbackPosterPath = existingTitle?.telegramPosterPath
-                        val posterPhotoFileId = entry.posterPhotoFileId
-                        if (enriched?.posterUrl == null && fallbackPosterPath == null && posterPhotoFileId != null) {
-                            fallbackPosterPath = telegramClient.downloadThumbnail(posterPhotoFileId)
-                        }
-
-                        val now = System.currentTimeMillis()
-                        val titleEntity = CatalogTitleEntity(
-                            id = titleId,
-                            mediaType = entry.parsed.mediaType.name,
-                            title = enriched?.title?.ifBlank { entry.parsed.cleanTitle } ?: entry.parsed.cleanTitle,
-                            originalTitle = enriched?.originalTitle ?: existingTitle?.originalTitle,
-                            synopsis = enriched?.synopsis ?: entry.synopsisFromTelegram ?: existingTitle?.synopsis,
-                            year = enriched?.year ?: entry.parsed.year ?: existingTitle?.year,
-                            tmdbId = enriched?.tmdbId ?: existingTitle?.tmdbId,
-                            rating = enriched?.rating ?: existingTitle?.rating,
-                            genresCsv = if (!enriched?.genres.isNullOrEmpty()) {
-                                enriched.genres.joinToString(",")
-                            } else {
-                                existingTitle?.genresCsv.orEmpty()
-                            },
-                            posterUrl = enriched?.posterUrl ?: existingTitle?.posterUrl,
-                            backdropUrl = enriched?.backdropUrl ?: existingTitle?.backdropUrl,
-                            telegramPosterFileId = entry.posterPhotoFileId ?: existingTitle?.telegramPosterFileId,
-                            telegramPosterPath = fallbackPosterPath,
-                            isFavorite = existingTitle?.isFavorite ?: false,
-                            addedAt = existingTitle?.addedAt ?: now,
-                            updatedAt = now,
-                        )
-                        catalogDao.upsertTitle(titleEntity)
-
-                        val episodeMeta = if (
-                            entry.parsed.mediaType == MediaType.SERIES &&
-                            enriched != null &&
-                            entry.parsed.seasonNumber != null &&
-                            entry.parsed.episodeNumber != null &&
-                            settings.hasTmdbKey
-                        ) {
-                            tmdbEnricher.enrichEpisode(
-                                tmdbTvId = enriched.tmdbId,
-                                seasonNumber = entry.parsed.seasonNumber!!,
-                                episodeNumber = entry.parsed.episodeNumber!!,
-                                apiKey = settings.tmdbApiKey,
-                                language = settings.tmdbLanguage,
-                            )
-                        } else {
-                            null
-                        }
-
-                        val sourceId = "${channel.chatId}_${videoMsg.messageId}"
-                        val sourceEntity = MediaSourceEntity(
-                            id = sourceId,
-                            titleId = titleId,
-                            chatId = channel.chatId,
-                            messageId = videoMsg.messageId,
-                            topicId = videoMsg.topicId,
-                            seasonNumber = entry.parsed.seasonNumber,
-                            episodeNumber = entry.parsed.episodeNumber,
-                            episodeName = episodeMeta?.episodeName,
-                            episodeOverview = episodeMeta?.episodeOverview,
-                            episodeStillUrl = episodeMeta?.episodeStillUrl,
-                            telegramFileId = fileId,
-                            telegramRemoteFileId = remoteFileId,
-                            fileName = videoMsg.fileName ?: "video_${videoMsg.messageId}.mp4",
-                            mimeType = videoMsg.mimeType ?: "video/mp4",
-                            fileSize = videoMsg.fileSize,
-                            durationSec = videoMsg.durationSec,
-                            quality = entry.parsed.quality,
-                            audioTagsCsv = entry.parsed.audioTags.joinToString(","),
-                            messageDate = videoMsg.dateEpochSec,
-                        )
-                        catalogDao.upsertSource(sourceEntity)
-                        totalVideosIndexed++
                     }
 
                     val channelVideoCount = catalogDao.countSourcesInChannel(channel.chatId)
@@ -293,6 +317,159 @@ class CatalogSyncRepository(
                 errorMessage = "Erro ao sincronizar canais ($detail).",
             )
         }
+    }
+
+    private suspend fun syncCourseChannel(
+        channel: com.teleflix.app.data.local.ChannelEntity,
+        messages: List<RawTelegramMessage>,
+    ): Pair<Int, Long> {
+        val sorted = messages.sortedWith(compareBy({ it.dateEpochSec }, { it.messageId }))
+        val mediaItems = sorted.filter { it.kind == RawMessageKind.VIDEO || it.kind == RawMessageKind.DOCUMENT }
+        if (mediaItems.isEmpty()) return 0 to channel.lastSyncedMessageId
+
+        val titleId = "course_${channel.chatId}"
+        val existing = catalogDao.getTitleById(titleId)
+        val firstPhotoId = sorted.firstOrNull { it.kind == RawMessageKind.PHOTO }?.fileId
+            ?: mediaItems.firstNotNullOfOrNull { it.thumbnailFileId }
+        var posterPath = existing?.telegramPosterPath
+        if (posterPath == null && firstPhotoId != null) {
+            posterPath = telegramClient.downloadThumbnail(firstPhotoId)
+        }
+
+        val now = System.currentTimeMillis()
+        val videoCount = mediaItems.count { it.kind == RawMessageKind.VIDEO }
+        val docCount = mediaItems.count { it.kind == RawMessageKind.DOCUMENT }
+        val summary = buildList {
+            if (videoCount > 0) add("$videoCount aulas em vídeo")
+            if (docCount > 0) add("$docCount materiais/PDFs")
+        }.joinToString(" • ")
+
+        catalogDao.upsertTitle(
+            CatalogTitleEntity(
+                id = titleId,
+                mediaType = MediaType.COURSE.name,
+                title = channel.title,
+                synopsis = existing?.synopsis ?: summary.ifBlank { "Curso sincronizado do Telegram" },
+                genresCsv = "Curso",
+                telegramPosterFileId = firstPhotoId ?: existing?.telegramPosterFileId,
+                telegramPosterPath = posterPath,
+                isFavorite = existing?.isFavorite ?: false,
+                addedAt = existing?.addedAt ?: now,
+                updatedAt = now,
+            ),
+        )
+
+        var highestId = channel.lastSyncedMessageId
+        val moduleCounters = mutableMapOf<String, Int>()
+        var indexedCount = 0
+
+        for (msg in mediaItems) {
+            val fileId = msg.fileId ?: continue
+            if (msg.messageId > highestId) highestId = msg.messageId
+
+            val isDoc = msg.kind == RawMessageKind.DOCUMENT
+            val moduleName = msg.topicTitle?.takeIf { it.isNotBlank() } ?: "Aulas"
+            val orderNum = (moduleCounters[moduleName] ?: 0) + 1
+            moduleCounters[moduleName] = orderNum
+
+            val displayName = MediaFilenameParser.cleanDocumentTitle(msg.fileName, msg.caption)
+            val formatBadge = if (isDoc) {
+                MediaFilenameParser.extractDocumentFormat(msg.fileName, msg.mimeType)
+            } else {
+                null
+            }
+
+            catalogDao.upsertSource(
+                MediaSourceEntity(
+                    id = "${channel.chatId}_${msg.messageId}",
+                    titleId = titleId,
+                    chatId = channel.chatId,
+                    messageId = msg.messageId,
+                    topicId = msg.topicId,
+                    seasonNumber = 1,
+                    episodeNumber = orderNum,
+                    episodeName = displayName,
+                    episodeOverview = msg.caption.takeIf { it.isNotBlank() && it != displayName }?.take(240),
+                    telegramFileId = fileId,
+                    telegramRemoteFileId = msg.remoteFileId.orEmpty(),
+                    fileName = msg.fileName ?: if (isDoc) "material_${msg.messageId}.pdf" else "aula_${msg.messageId}.mp4",
+                    mimeType = msg.mimeType ?: if (isDoc) "application/pdf" else "video/mp4",
+                    fileSize = msg.fileSize,
+                    durationSec = msg.durationSec,
+                    quality = formatBadge,
+                    messageDate = msg.dateEpochSec,
+                    contentKind = if (isDoc) "DOCUMENT" else "VIDEO",
+                    moduleName = moduleName,
+                ),
+            )
+            indexedCount++
+        }
+
+        return indexedCount to highestId
+    }
+
+    private suspend fun syncLibraryChannel(
+        channel: com.teleflix.app.data.local.ChannelEntity,
+        messages: List<RawTelegramMessage>,
+    ): Pair<Int, Long> {
+        val groupedDocs = ChannelMessageGrouper.groupLibraryDocuments(messages)
+        var highestId = channel.lastSyncedMessageId
+        var indexedCount = 0
+
+        for (entry in groupedDocs) {
+            val docMsg = entry.videoMessage
+            val fileId = docMsg.fileId ?: continue
+            if (docMsg.messageId > highestId) highestId = docMsg.messageId
+
+            val titleId = "book_${channel.chatId}_${docMsg.messageId}"
+            val existing = catalogDao.getTitleById(titleId)
+            var posterPath = existing?.telegramPosterPath
+            val posterPhotoFileId = entry.posterPhotoFileId
+            if (posterPath == null && posterPhotoFileId != null) {
+                posterPath = telegramClient.downloadThumbnail(posterPhotoFileId)
+            }
+
+            val format = entry.parsed.quality ?: MediaFilenameParser.extractDocumentFormat(docMsg.fileName, docMsg.mimeType)
+            val now = System.currentTimeMillis()
+            catalogDao.upsertTitle(
+                CatalogTitleEntity(
+                    id = titleId,
+                    mediaType = MediaType.BOOK.name,
+                    title = entry.parsed.cleanTitle,
+                    synopsis = entry.synopsisFromTelegram ?: existing?.synopsis,
+                    genresCsv = listOfNotNull(format, docMsg.topicTitle?.takeIf { it.isNotBlank() }).joinToString(","),
+                    telegramPosterFileId = posterPhotoFileId ?: existing?.telegramPosterFileId,
+                    telegramPosterPath = posterPath,
+                    isFavorite = existing?.isFavorite ?: false,
+                    addedAt = existing?.addedAt ?: now,
+                    updatedAt = now,
+                ),
+            )
+
+            catalogDao.upsertSource(
+                MediaSourceEntity(
+                    id = "${channel.chatId}_${docMsg.messageId}",
+                    titleId = titleId,
+                    chatId = channel.chatId,
+                    messageId = docMsg.messageId,
+                    topicId = docMsg.topicId,
+                    episodeName = entry.parsed.cleanTitle,
+                    telegramFileId = fileId,
+                    telegramRemoteFileId = docMsg.remoteFileId.orEmpty(),
+                    fileName = docMsg.fileName ?: "documento_${docMsg.messageId}.pdf",
+                    mimeType = docMsg.mimeType ?: "application/pdf",
+                    fileSize = docMsg.fileSize,
+                    durationSec = 0,
+                    quality = format,
+                    messageDate = docMsg.dateEpochSec,
+                    contentKind = "DOCUMENT",
+                    moduleName = docMsg.topicTitle,
+                ),
+            )
+            indexedCount++
+        }
+
+        return indexedCount to highestId
     }
 
     private fun slugify(input: String): String {

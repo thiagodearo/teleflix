@@ -139,7 +139,73 @@ object ChannelMessageGrouper {
                     )
                 }
 
-                RawMessageKind.OTHER -> Unit
+                RawMessageKind.DOCUMENT, RawMessageKind.OTHER -> Unit
+            }
+        }
+
+        return results
+    }
+
+    fun groupLibraryDocuments(
+        messages: List<RawTelegramMessage>,
+        maxContextWindowSec: Int = DEFAULT_MAX_CONTEXT_WINDOW_SEC,
+    ): List<GroupedMediaEntry> {
+        if (messages.isEmpty()) return emptyList()
+
+        val sorted = messages.sortedWith(compareBy({ it.dateEpochSec }, { it.messageId }))
+        val albumContext = mutableMapOf<Long, RawTelegramMessage>()
+        val topicContext = mutableMapOf<Int?, RawTelegramMessage>()
+        val results = mutableListOf<GroupedMediaEntry>()
+
+        for (msg in sorted) {
+            when (msg.kind) {
+                RawMessageKind.PHOTO, RawMessageKind.TEXT -> {
+                    val hasUsefulInfo = msg.caption.isNotBlank() || msg.kind == RawMessageKind.PHOTO
+                    if (hasUsefulInfo) {
+                        if (msg.mediaAlbumId != 0L) {
+                            albumContext[msg.mediaAlbumId] = msg
+                        }
+                        topicContext[msg.topicId] = msg
+                    }
+                }
+
+                RawMessageKind.DOCUMENT -> {
+                    val contextMsg = resolveContextMessage(msg, albumContext, topicContext, maxContextWindowSec)
+                    val docCaption = msg.caption.trim()
+                    val contextCaption = contextMsg?.caption?.trim().orEmpty()
+                    val bestCaption = docCaption.ifBlank { contextCaption }
+                    val cleanTitle = MediaFilenameParser.cleanDocumentTitle(msg.fileName, bestCaption)
+                    val format = MediaFilenameParser.extractDocumentFormat(msg.fileName, msg.mimeType)
+                    val synopsis = docCaption.takeIf { it.length > 20 }
+                        ?: contextCaption.takeIf { it.length > 20 }
+                    val posterFileId = if (contextMsg?.kind == RawMessageKind.PHOTO) {
+                        contextMsg.fileId
+                    } else {
+                        null
+                    } ?: msg.thumbnailFileId
+                    val posterRemoteId = if (contextMsg?.kind == RawMessageKind.PHOTO) {
+                        contextMsg.remoteFileId
+                    } else {
+                        null
+                    }
+
+                    results.add(
+                        GroupedMediaEntry(
+                            videoMessage = msg,
+                            parsed = com.teleflix.core.domain.model.ParsedMediaInfo(
+                                cleanTitle = cleanTitle,
+                                mediaType = com.teleflix.core.domain.model.MediaType.BOOK,
+                                quality = format,
+                                rawFileName = msg.fileName.orEmpty(),
+                            ),
+                            synopsisFromTelegram = synopsis,
+                            posterPhotoFileId = posterFileId,
+                            posterPhotoRemoteId = posterRemoteId,
+                        ),
+                    )
+                }
+
+                RawMessageKind.VIDEO, RawMessageKind.OTHER -> Unit
             }
         }
 

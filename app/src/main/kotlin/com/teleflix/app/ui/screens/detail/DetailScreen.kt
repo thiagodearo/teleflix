@@ -28,8 +28,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.teleflix.app.AppContainer
 import com.teleflix.app.data.local.MediaSourceWithProgress
+import com.teleflix.app.data.local.WatchProgressEntity
 import com.teleflix.app.streaming.StreamingForegroundService
 import com.teleflix.app.ui.screens.cast.CastMediaRequest
 import com.teleflix.app.ui.theme.TeleFlixColors
@@ -75,6 +80,7 @@ fun DetailScreen(
     titleId: String,
     onBack: () -> Unit,
     onPlaySource: (String) -> Unit,
+    onOpenDocument: (String) -> Unit,
     onCastRequest: (CastMediaRequest) -> Unit,
 ) {
     val context = LocalContext.current
@@ -96,14 +102,48 @@ fun DetailScreen(
     }
 
     val isSeries = currentTitle.mediaType == "SERIES"
+    val isCourse = currentTitle.mediaType == "COURSE"
+    val isBook = currentTitle.mediaType == "BOOK"
+
     val seasons = remember(sources) {
         sources.mapNotNull { it.source.seasonNumber }.distinct().sorted().ifEmpty { listOf(1) }
     }
     var selectedSeason by remember(seasons) { mutableIntStateOf(seasons.first()) }
     var selectedSourceId by remember(sources) { mutableStateOf(sources.firstOrNull()?.source?.id) }
 
-    val primarySource = remember(sources, selectedSourceId) {
-        sources.firstOrNull { it.source.id == selectedSourceId } ?: sources.firstOrNull()
+    val courseModules = remember(sources) {
+        sources.map { it.source.moduleName?.takeIf { m -> m.isNotBlank() } ?: "Aulas" }.distinct()
+    }
+    var selectedModule by remember(courseModules) { mutableStateOf<String?>(null) }
+    var newestFirstCourse by remember { mutableStateOf(false) }
+
+    val courseItems = remember(sources, selectedModule, newestFirstCourse) {
+        val base = if (selectedModule == null) {
+            sources
+        } else {
+            sources.filter { (it.source.moduleName?.takeIf { m -> m.isNotBlank() } ?: "Aulas") == selectedModule }
+        }
+        if (newestFirstCourse) {
+            base.sortedByDescending { it.source.messageDate }
+        } else {
+            base.sortedWith(compareBy({ it.source.messageDate }, { it.source.messageId }))
+        }
+    }
+
+    val courseVideoSources = remember(sources) { sources.filter { !it.source.isDocument } }
+    val completedLessons = remember(courseVideoSources) { courseVideoSources.count { it.completed == true } }
+    val nextCourseLesson = remember(courseVideoSources) {
+        courseVideoSources
+            .sortedWith(compareBy({ it.source.messageDate }, { it.source.messageId }))
+            .firstOrNull { it.completed != true }
+            ?: courseVideoSources.firstOrNull()
+    }
+
+    val primarySource = remember(sources, selectedSourceId, isCourse, nextCourseLesson) {
+        when {
+            isCourse -> nextCourseLesson ?: sources.firstOrNull()
+            else -> sources.firstOrNull { it.source.id == selectedSourceId } ?: sources.firstOrNull()
+        }
     }
     val seasonEpisodes = remember(sources, selectedSeason) {
         sources.filter { (it.source.seasonNumber ?: 1) == selectedSeason }
@@ -177,7 +217,12 @@ fun DetailScreen(
                             )
                         }
                     }
-                    val badge = if (currentTitle.tmdbId != null) "TMDB" else "Telegram"
+                    val badge = when {
+                        isCourse -> "Curso"
+                        isBook -> primarySource?.source?.quality ?: "eBook"
+                        currentTitle.tmdbId != null -> "TMDB"
+                        else -> "Telegram"
+                    }
                     Text(
                         text = badge,
                         color = TeleFlixColors.TextSecondary,
@@ -186,6 +231,42 @@ fun DetailScreen(
                             .background(TeleFlixColors.SurfaceElevated, RoundedCornerShape(4.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
+                }
+
+                if (isCourse && courseVideoSources.isNotEmpty()) {
+                    val pct = completedLessons.toFloat() / courseVideoSources.size.toFloat()
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "$completedLessons de ${courseVideoSources.size} aulas concluídas (${(pct * 100).toInt()}%)",
+                        color = TeleFlixColors.SuccessGreen,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { pct },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = TeleFlixColors.PrimaryRed,
+                        trackColor = TeleFlixColors.SurfaceElevated,
+                    )
+                }
+
+                if (isBook && primarySource != null) {
+                    val page = primarySource.positionMs ?: 0L
+                    val total = primarySource.durationMs ?: 0L
+                    val sizeMb = if (primarySource.source.fileSize > 0L) {
+                        String.format(Locale.ROOT, "%.1f MB", primarySource.source.fileSize / (1024.0 * 1024.0))
+                    } else {
+                        null
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    val metaLine = buildList {
+                        if (sizeMb != null) add(sizeMb)
+                        if (page > 0L && total > 0L) add("Página $page de $total")
+                    }.joinToString(" • ")
+                    if (metaLine.isNotBlank()) {
+                        Text(metaLine, color = TeleFlixColors.TextSecondary, fontSize = 12.sp)
+                    }
                 }
 
                 if (currentTitle.genres.isNotEmpty()) {
@@ -199,9 +280,17 @@ fun DetailScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                // Primary Play CTA
+                // Primary CTA (Play or Read)
                 Button(
-                    onClick = { primarySource?.let { onPlaySource(it.source.id) } },
+                    onClick = {
+                        primarySource?.let { src ->
+                            if (src.source.isDocument || isBook) {
+                                onOpenDocument(src.source.id)
+                            } else {
+                                onPlaySource(src.source.id)
+                            }
+                        }
+                    },
                     enabled = primarySource != null,
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                     shape = RoundedCornerShape(8.dp),
@@ -209,11 +298,19 @@ fun DetailScreen(
                         .fillMaxWidth()
                         .height(48.dp),
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Icon(
+                        if (isBook || primarySource?.source?.isDocument == true) Icons.Default.MenuBook else Icons.Default.PlayArrow,
+                        contentDescription = null,
+                    )
                     Spacer(Modifier.width(6.dp))
-                    val resume = (primarySource?.positionMs ?: 0L) > 10_000L && primarySource?.completed != true
+                    val ctaText = when {
+                        isBook -> if ((primarySource?.positionMs ?: 0L) > 1L) "Continuar leitura" else "Ler agora"
+                        isCourse -> if (completedLessons > 0) "Continuar curso" else "Iniciar curso"
+                        (primarySource?.positionMs ?: 0L) > 10_000L && primarySource?.completed != true -> "Retomar reprodução"
+                        else -> "Assistir agora"
+                    }
                     Text(
-                        if (resume) "Retomar reprodução" else "Assistir agora",
+                        ctaText,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                     )
@@ -225,30 +322,34 @@ fun DetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            primarySource?.let { src ->
-                                val epLabel = if (src.source.episodeNumber != null) {
-                                    "${currentTitle.title} - T${src.source.seasonNumber ?: 1}E${src.source.episodeNumber}"
-                                } else {
-                                    currentTitle.title
+                    if (!isBook) {
+                        OutlinedButton(
+                            onClick = {
+                                primarySource?.let { src ->
+                                    if (!src.source.isDocument) {
+                                        val epLabel = if (src.source.episodeNumber != null) {
+                                            "${currentTitle.title} - T${src.source.seasonNumber ?: 1}E${src.source.episodeNumber}"
+                                        } else {
+                                            currentTitle.title
+                                        }
+                                        onCastRequest(
+                                            CastMediaRequest(
+                                                source = src.source,
+                                                displayTitle = epLabel,
+                                                posterUrl = currentTitle.displayPoster,
+                                                startPositionMs = src.positionMs ?: 0L,
+                                            ),
+                                        )
+                                    }
                                 }
-                                onCastRequest(
-                                    CastMediaRequest(
-                                        source = src.source,
-                                        displayTitle = epLabel,
-                                        posterUrl = currentTitle.displayPoster,
-                                        startPositionMs = src.positionMs ?: 0L,
-                                    ),
-                                )
-                            }
-                        },
-                        enabled = primarySource != null,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Default.Cast, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("TV / Cast", color = Color.White, fontSize = 13.sp)
+                            },
+                            enabled = primarySource != null && primarySource.source.isDocument.not(),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.Cast, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("TV / Cast", color = Color.White, fontSize = 13.sp)
+                        }
                     }
 
                     OutlinedButton(
@@ -266,45 +367,47 @@ fun DetailScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Lista", color = Color.White, fontSize = 13.sp)
+                        Text(if (currentTitle.isFavorite) "Salvo" else "Favoritos", color = Color.White, fontSize = 13.sp)
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            primarySource?.let { src ->
-                                StreamingForegroundService.start(context, currentTitle.title)
-                                val url = container.castCoordinator.prepareStreamUrl(
-                                    source = src.source,
-                                    title = currentTitle.title,
-                                    posterUrl = currentTitle.displayPoster,
-                                )
-                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(Uri.parse(url), src.source.mimeType.ifBlank { "video/*" })
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                runCatching { context.startActivity(intent) }
-                                    .onFailure {
-                                        Toast.makeText(context, "Instale VLC ou MX Player para abrir externamente.", Toast.LENGTH_SHORT).show()
+                    if (!isBook) {
+                        OutlinedButton(
+                            onClick = {
+                                primarySource?.let { src ->
+                                    StreamingForegroundService.start(context, currentTitle.title)
+                                    val url = container.castCoordinator.prepareStreamUrl(
+                                        source = src.source,
+                                        title = currentTitle.title,
+                                        posterUrl = currentTitle.displayPoster,
+                                    )
+                                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(Uri.parse(url), src.source.mimeType.ifBlank { "video/*" })
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
-                            }
-                        },
-                        enabled = primarySource != null,
-                    ) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = "Player externo", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    runCatching { context.startActivity(intent) }
+                                        .onFailure {
+                                            Toast.makeText(context, "Instale VLC ou MX Player para abrir externamente.", Toast.LENGTH_SHORT).show()
+                                        }
+                                }
+                            },
+                            enabled = primarySource != null && !primarySource.source.isDocument,
+                        ) {
+                            Icon(Icons.Default.OpenInNew, contentDescription = "Player externo", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
 
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = currentTitle.synopsis?.takeIf { it.isNotBlank() }
-                        ?: "Sem sinopse disponível para este título.",
+                        ?: if (isBook) "Documento sincronizado do Telegram." else "Sem sinopse disponível para este título.",
                     color = TeleFlixColors.TextSecondary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                 )
 
                 // Version selector for movies with multiple files
-                if (!isSeries && sources.size > 1) {
+                if (!isSeries && !isCourse && !isBook && sources.size > 1) {
                     Spacer(Modifier.height(18.dp))
                     Text("Versões disponíveis", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(Modifier.height(8.dp))
@@ -323,7 +426,81 @@ fun DetailScreen(
                     }
                 }
 
-                if (isSeries) {
+                if (isCourse) {
+                    Spacer(Modifier.height(20.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Aulas e Materiais", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        FilterChip(
+                            selected = newestFirstCourse,
+                            onClick = { newestFirstCourse = !newestFirstCourse },
+                            label = { Text(if (newestFirstCourse) "Mais recentes" else "Aula 1 → Fim", fontSize = 11.sp) },
+                        )
+                    }
+                    if (courseModules.size > 1) {
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedModule == null,
+                                    onClick = { selectedModule = null },
+                                    label = { Text("Todos (${sources.size})") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Color.White,
+                                        selectedLabelColor = Color.Black,
+                                    ),
+                                )
+                            }
+                            items(courseModules) { mod ->
+                                FilterChip(
+                                    selected = selectedModule == mod,
+                                    onClick = { selectedModule = mod },
+                                    label = { Text(mod) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Color.White,
+                                        selectedLabelColor = Color.Black,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                if (isCourse) {
+            items(courseItems, key = { it.source.id }) { lesson ->
+                CourseLessonRow(
+                    item = lesson,
+                    onOpen = {
+                        if (lesson.source.isDocument) {
+                            onOpenDocument(lesson.source.id)
+                        } else {
+                            onPlaySource(lesson.source.id)
+                        }
+                    },
+                    onToggleCompleted = {
+                        scope.launch {
+                            val nextCompleted = lesson.completed != true
+                            container.catalogDao.upsertProgress(
+                                WatchProgressEntity(
+                                    sourceId = lesson.source.id,
+                                    titleId = lesson.source.titleId,
+                                    positionMs = if (nextCompleted) (lesson.durationMs ?: 1L) else 0L,
+                                    durationMs = lesson.durationMs ?: (lesson.source.durationSec * 1000L),
+                                    updatedAt = System.currentTimeMillis(),
+                                    completed = nextCompleted,
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+
+        if (isSeries) {
                     Spacer(Modifier.height(20.dp))
                     Text("Episódios", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     if (seasons.size > 1) {
@@ -344,6 +521,36 @@ fun DetailScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                 }
+            }
+        }
+
+        if (isCourse) {
+            items(courseItems, key = { it.source.id }) { lesson ->
+                CourseLessonRow(
+                    item = lesson,
+                    onOpen = {
+                        if (lesson.source.isDocument) {
+                            onOpenDocument(lesson.source.id)
+                        } else {
+                            onPlaySource(lesson.source.id)
+                        }
+                    },
+                    onToggleCompleted = {
+                        scope.launch {
+                            val nextCompleted = lesson.completed != true
+                            container.catalogDao.upsertProgress(
+                                WatchProgressEntity(
+                                    sourceId = lesson.source.id,
+                                    titleId = lesson.source.titleId,
+                                    positionMs = if (nextCompleted) (lesson.durationMs ?: 1L) else 0L,
+                                    durationMs = lesson.durationMs ?: (lesson.source.durationSec * 1000L),
+                                    updatedAt = System.currentTimeMillis(),
+                                    completed = nextCompleted,
+                                ),
+                            )
+                        }
+                    },
+                )
             }
         }
 
@@ -470,6 +677,74 @@ private fun EpisodeRow(
                 fontSize = 12.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CourseLessonRow(
+    item: MediaSourceWithProgress,
+    onOpen: () -> Unit,
+    onToggleCompleted: () -> Unit,
+) {
+    val src = item.source
+    val isDone = item.completed == true
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (src.isDocument) Color(0xFF282026) else TeleFlixColors.SurfaceElevated),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (src.isDocument) Icons.Default.Description else Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = if (src.isDocument) TeleFlixColors.PrimaryRed else Color.White,
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            val label = src.episodeName?.takeIf { it.isNotBlank() } ?: src.fileName
+            Text(
+                text = label,
+                color = if (isDone) TeleFlixColors.TextSecondary else Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = buildList {
+                src.moduleName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                if (src.isDocument) {
+                    add(src.quality ?: "PDF/Material")
+                } else if (src.durationSec > 0) {
+                    add("${src.durationSec / 60} min")
+                }
+            }.joinToString(" • ")
+            if (sub.isNotBlank()) {
+                Text(
+                    text = sub,
+                    color = TeleFlixColors.TextMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        IconButton(onClick = onToggleCompleted) {
+            Icon(
+                if (isDone) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                contentDescription = "Marcar aula como concluída",
+                tint = if (isDone) TeleFlixColors.SuccessGreen else TeleFlixColors.TextMuted,
             )
         }
     }

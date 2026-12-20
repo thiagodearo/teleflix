@@ -3,4 +3,10 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <cache-path
+        name="shared_docs"
+        path="shared_docs/" />
+    <files-path
+        name="tdlib_files"
+        path="tdlib_files/" />
 </paths>

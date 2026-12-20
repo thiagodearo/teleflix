@@ -63,6 +63,7 @@ import com.teleflix.app.ui.screens.channels.ChannelsScreen
 import com.teleflix.app.ui.screens.detail.DetailScreen
 import com.teleflix.app.ui.screens.home.HomeScreen
 import com.teleflix.app.ui.screens.player.PlayerScreen
+import com.teleflix.app.ui.screens.reader.PdfReaderScreen
 import com.teleflix.app.ui.screens.search.SearchScreen
 import com.teleflix.app.ui.screens.settings.SettingsScreen
 import com.teleflix.app.ui.screens.setup.SetupScreen
@@ -80,9 +81,11 @@ private object Routes {
     const val SETTINGS = "settings"
     const val DETAIL = "detail/{titleId}"
     const val PLAYER = "player/{sourceId}"
+    const val READER = "reader/{sourceId}"
 
     fun detail(titleId: String): String = "detail/${URLEncoder.encode(titleId, "UTF-8")}"
     fun player(sourceId: String): String = "player/${URLEncoder.encode(sourceId, "UTF-8")}"
+    fun reader(sourceId: String): String = "reader/${URLEncoder.encode(sourceId, "UTF-8")}"
 }
 
 private data class BottomTab(
@@ -267,6 +270,7 @@ fun TeleFlixNavHost(container: AppContainer) {
                     container = container,
                     onOpenDetail = { titleId -> navController.navigate(Routes.detail(titleId)) },
                     onPlaySource = { sourceId -> navController.navigate(Routes.player(sourceId)) },
+                    onOpenDocument = { sourceId -> navController.navigate(Routes.reader(sourceId)) },
                     onOpenChannels = { navigateToTab(Routes.CHANNELS) },
                     onOpenCast = {
                         castMediaRequest = null
@@ -308,10 +312,24 @@ fun TeleFlixNavHost(container: AppContainer) {
                     titleId = titleId,
                     onBack = { navController.popBackStack() },
                     onPlaySource = { sourceId -> navController.navigate(Routes.player(sourceId)) },
+                    onOpenDocument = { sourceId -> navController.navigate(Routes.reader(sourceId)) },
                     onCastRequest = { req ->
                         castMediaRequest = req
                         showCastSheet = true
                     },
+                )
+            }
+
+            composable(
+                route = Routes.READER,
+                arguments = listOf(navArgument("sourceId") { type = NavType.StringType }),
+            ) { entry ->
+                val encoded = entry.arguments?.getString("sourceId").orEmpty()
+                val sourceId = URLDecoder.decode(encoded, "UTF-8")
+                PdfReaderScreen(
+                    container = container,
+                    sourceId = sourceId,
+                    onBack = { navController.popBackStack() },
                 )
             }
 

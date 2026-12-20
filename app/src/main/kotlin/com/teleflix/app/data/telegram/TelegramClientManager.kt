@@ -375,25 +375,43 @@ class TelegramClientManager(
 
             is MessageDocument -> {
                 val doc = content.document
-                if (!MediaFilenameParser.isVideoDocument(doc.mimeType, doc.fileName)) {
-                    return null
+                if (MediaFilenameParser.isVideoDocument(doc.mimeType, doc.fileName)) {
+                    RawTelegramMessage(
+                        messageId = message.id,
+                        chatId = message.chatId,
+                        dateEpochSec = message.date,
+                        topicId = topicId,
+                        topicTitle = topicTitle,
+                        mediaAlbumId = message.mediaAlbumId,
+                        kind = RawMessageKind.VIDEO,
+                        fileId = doc.document.id,
+                        remoteFileId = doc.document.remote.id,
+                        fileName = doc.fileName.ifBlank { "video_${message.id}.mkv" },
+                        mimeType = doc.mimeType.ifBlank { guessVideoMime(doc.fileName) },
+                        fileSize = doc.document.size.takeIf { it > 0 } ?: doc.document.expectedSize,
+                        thumbnailFileId = doc.thumbnail?.file?.id,
+                        caption = content.caption.text,
+                    )
+                } else if (MediaFilenameParser.isLibraryDocument(doc.mimeType, doc.fileName)) {
+                    RawTelegramMessage(
+                        messageId = message.id,
+                        chatId = message.chatId,
+                        dateEpochSec = message.date,
+                        topicId = topicId,
+                        topicTitle = topicTitle,
+                        mediaAlbumId = message.mediaAlbumId,
+                        kind = RawMessageKind.DOCUMENT,
+                        fileId = doc.document.id,
+                        remoteFileId = doc.document.remote.id,
+                        fileName = doc.fileName.ifBlank { "documento_${message.id}.pdf" },
+                        mimeType = doc.mimeType.ifBlank { guessDocumentMime(doc.fileName) },
+                        fileSize = doc.document.size.takeIf { it > 0 } ?: doc.document.expectedSize,
+                        thumbnailFileId = doc.thumbnail?.file?.id,
+                        caption = content.caption.text,
+                    )
+                } else {
+                    null
                 }
-                RawTelegramMessage(
-                    messageId = message.id,
-                    chatId = message.chatId,
-                    dateEpochSec = message.date,
-                    topicId = topicId,
-                    topicTitle = topicTitle,
-                    mediaAlbumId = message.mediaAlbumId,
-                    kind = RawMessageKind.VIDEO,
-                    fileId = doc.document.id,
-                    remoteFileId = doc.document.remote.id,
-                    fileName = doc.fileName.ifBlank { "video_${message.id}.mkv" },
-                    mimeType = doc.mimeType.ifBlank { guessVideoMime(doc.fileName) },
-                    fileSize = doc.document.size.takeIf { it > 0 } ?: doc.document.expectedSize,
-                    thumbnailFileId = doc.thumbnail?.file?.id,
-                    caption = content.caption.text,
-                )
             }
 
             is MessagePhoto -> {
@@ -526,6 +544,61 @@ class TelegramClientManager(
         }
     }
 
+    /**
+     * Downloads a full document (PDF, EPUB, DOCX, etc.) from Telegram with progress updates.
+     */
+    suspend fun downloadDocumentFile(
+        fileId: Int,
+        remoteFileId: String,
+        onProgress: (Float) -> Unit = {},
+    ): Result<JavaFile> = withContext(Dispatchers.IO) {
+        runCatching {
+            val activeClient = client ?: throw IllegalStateException("Telegram não conectado.")
+            val resolved = resolveFile(fileId, remoteFileId)
+                ?: throw IllegalStateException("Arquivo não encontrado no Telegram.")
+            val resolvedId = resolved.id
+
+            if (resolved.local.isDownloadingCompleted && resolved.local.path.isNotBlank()) {
+                val existing = JavaFile(resolved.local.path)
+                if (existing.exists() && existing.length() > 0L) {
+                    onProgress(1f)
+                    return@runCatching existing
+                }
+            }
+
+            val dlRes = activeClient.downloadFile(
+                fileId = resolvedId,
+                priority = 32,
+                offset = 0L,
+                limit = 0L,
+                synchronous = false,
+            )
+            if (dlRes is TdlResult.Failure) {
+                throw IllegalStateException("Erro ao baixar do Telegram: ${dlRes.message}")
+            }
+
+            val completedFile = withTimeoutOrNull(180_000L) {
+                fileUpdateEvents.first { updated ->
+                    if (updated.id != resolvedId) return@first false
+                    val total = updated.size.takeIf { it > 0 } ?: updated.expectedSize
+                    if (total > 0L) {
+                        val pct = (updated.local.downloadedSize.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        onProgress(pct)
+                    }
+                    updated.local.isDownloadingCompleted && updated.local.path.isNotBlank()
+                }
+            } ?: (activeClient.getFile(resolvedId) as? TdlResult.Success)?.result
+
+            val path = completedFile?.local?.path.orEmpty()
+            val outFile = JavaFile(path)
+            if (path.isBlank() || !outFile.exists() || outFile.length() <= 0L) {
+                throw IllegalStateException("Download incompleto ou expirado. Tente novamente.")
+            }
+            onProgress(1f)
+            outFile
+        }
+    }
+
     fun getVideoCacheSizeMb(): Long {
         val dirs = listOf(JavaFile(tdlibFilesDir, "videos"), JavaFile(tdlibFilesDir, "documents"))
         val totalBytes = dirs.filter { it.exists() }.sumOf { dir ->
@@ -560,6 +633,22 @@ class TelegramClientManager(
             lower.endsWith(".mov") -> "video/quicktime"
             lower.endsWith(".ts") -> "video/mp2t"
             else -> "video/mp4"
+        }
+    }
+
+    private fun guessDocumentMime(fileName: String): String {
+        val lower = fileName.lowercase()
+        return when {
+            lower.endsWith(".pdf") -> "application/pdf"
+            lower.endsWith(".epub") -> "application/epub+zip"
+            lower.endsWith(".mobi") || lower.endsWith(".azw") || lower.endsWith(".azw3") -> "application/x-mobipocket-ebook"
+            lower.endsWith(".cbz") -> "application/vnd.comicbook+zip"
+            lower.endsWith(".cbr") -> "application/vnd.comicbook-rar"
+            lower.endsWith(".docx") -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            lower.endsWith(".doc") -> "application/msword"
+            lower.endsWith(".pptx") -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            lower.endsWith(".txt") -> "text/plain"
+            else -> "application/octet-stream"
         }
     }
 

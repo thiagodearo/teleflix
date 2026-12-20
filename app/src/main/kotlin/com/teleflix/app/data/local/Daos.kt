@@ -23,6 +23,9 @@ interface ChannelDao {
     @Query("UPDATE channels SET enabled = :enabled WHERE chatId = :chatId")
     suspend fun setEnabled(chatId: Long, enabled: Boolean)
 
+    @Query("UPDATE channels SET category = :category WHERE chatId = :chatId")
+    suspend fun setCategory(chatId: Long, category: String)
+
     @Query("UPDATE channels SET lastSyncedMessageId = :lastMsgId, lastSyncedAt = :syncedAt, videoCount = :videoCount WHERE chatId = :chatId")
     suspend fun updateSyncMeta(chatId: Long, lastMsgId: Long, syncedAt: Long, videoCount: Int)
 }
@@ -123,14 +126,41 @@ interface CatalogDao {
             s.telegramFileId AS s_telegramFileId, s.telegramRemoteFileId AS s_telegramRemoteFileId,
             s.fileName AS s_fileName, s.mimeType AS s_mimeType, s.fileSize AS s_fileSize,
             s.durationSec AS s_durationSec, s.quality AS s_quality, s.audioTagsCsv AS s_audioTagsCsv,
-            s.messageDate AS s_messageDate
+            s.messageDate AS s_messageDate, s.contentKind AS s_contentKind, s.moduleName AS s_moduleName
         FROM watch_progress w
         INNER JOIN catalog_titles t ON t.id = w.titleId
         INNER JOIN media_sources s ON s.id = w.sourceId
-        WHERE w.completed = 0 AND w.positionMs > 10000
+        WHERE w.completed = 0 AND w.positionMs > 10000 AND s.contentKind = 'VIDEO'
         ORDER BY w.updatedAt DESC
         LIMIT 20
         """,
     )
     fun observeContinueWatching(): Flow<List<ContinueWatchingItem>>
+
+    @Query(
+        """
+        SELECT
+            w.sourceId AS p_sourceId, w.titleId AS p_titleId, w.positionMs AS p_positionMs,
+            w.durationMs AS p_durationMs, w.updatedAt AS p_updatedAt, w.completed AS p_completed,
+            t.id AS t_id, t.mediaType AS t_mediaType, t.title AS t_title, t.originalTitle AS t_originalTitle,
+            t.synopsis AS t_synopsis, t.year AS t_year, t.tmdbId AS t_tmdbId, t.rating AS t_rating,
+            t.genresCsv AS t_genresCsv, t.posterUrl AS t_posterUrl, t.backdropUrl AS t_backdropUrl,
+            t.telegramPosterFileId AS t_telegramPosterFileId, t.telegramPosterPath AS t_telegramPosterPath,
+            t.isFavorite AS t_isFavorite, t.addedAt AS t_addedAt, t.updatedAt AS t_updatedAt,
+            s.id AS s_id, s.titleId AS s_titleId, s.chatId AS s_chatId, s.messageId AS s_messageId,
+            s.topicId AS s_topicId, s.seasonNumber AS s_seasonNumber, s.episodeNumber AS s_episodeNumber,
+            s.episodeName AS s_episodeName, s.episodeOverview AS s_episodeOverview, s.episodeStillUrl AS s_episodeStillUrl,
+            s.telegramFileId AS s_telegramFileId, s.telegramRemoteFileId AS s_telegramRemoteFileId,
+            s.fileName AS s_fileName, s.mimeType AS s_mimeType, s.fileSize AS s_fileSize,
+            s.durationSec AS s_durationSec, s.quality AS s_quality, s.audioTagsCsv AS s_audioTagsCsv,
+            s.messageDate AS s_messageDate, s.contentKind AS s_contentKind, s.moduleName AS s_moduleName
+        FROM watch_progress w
+        INNER JOIN catalog_titles t ON t.id = w.titleId
+        INNER JOIN media_sources s ON s.id = w.sourceId
+        WHERE s.contentKind = 'DOCUMENT' AND w.positionMs > 0
+        ORDER BY w.updatedAt DESC
+        LIMIT 20
+        """,
+    )
+    fun observeContinueReading(): Flow<List<ContinueWatchingItem>>
 }

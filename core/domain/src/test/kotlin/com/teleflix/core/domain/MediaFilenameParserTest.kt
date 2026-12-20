@@ -1,6 +1,10 @@
 package com.teleflix.core.domain
 
+import com.teleflix.core.domain.model.ChannelCategory
 import com.teleflix.core.domain.model.MediaType
+import com.teleflix.core.domain.model.RawMessageKind
+import com.teleflix.core.domain.model.RawTelegramMessage
+import com.teleflix.core.domain.parser.ChannelMessageGrouper
 import com.teleflix.core.domain.parser.MediaFilenameParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -115,5 +119,53 @@ class MediaFilenameParserTest {
         assertTrue(MediaFilenameParser.isVideoDocument(null, "clip.mp4"))
         assertFalse(MediaFilenameParser.isVideoDocument("application/pdf", "book.pdf"))
         assertFalse(MediaFilenameParser.isVideoDocument("image/jpeg", "cover.jpg"))
+    }
+
+    @Test
+    fun detectsLibraryDocumentsAndFormats() {
+        assertTrue(MediaFilenameParser.isLibraryDocument("application/pdf", "guia.pdf"))
+        assertTrue(MediaFilenameParser.isLibraryDocument("application/octet-stream", "Duna.epub"))
+        assertTrue(MediaFilenameParser.isLibraryDocument(null, "One_Piece_01.cbz"))
+        assertFalse(MediaFilenameParser.isLibraryDocument("video/mp4", "filme.mp4"))
+        assertEquals("PDF", MediaFilenameParser.extractDocumentFormat("Manual.pdf", "application/pdf"))
+        assertEquals("EPUB", MediaFilenameParser.extractDocumentFormat("Livro.epub", null))
+    }
+
+    @Test
+    fun guessesChannelCategoryFromTitle() {
+        assertEquals(ChannelCategory.COURSES, MediaFilenameParser.guessChannelCategory("MÉTODOS AVANÇADO PLUS"))
+        assertEquals(ChannelCategory.COURSES, MediaFilenameParser.guessChannelCategory("Método Vídeos Ilustrados - Alunos"))
+        assertEquals(ChannelCategory.LIBRARY, MediaFilenameParser.guessChannelCategory("Biblioteca PDF & eBooks"))
+        assertEquals(ChannelCategory.MOVIES_SERIES, MediaFilenameParser.guessChannelCategory("RedCine Vip"))
+    }
+
+    @Test
+    fun groupsLibraryDocumentsWithPhotoCoverAndSynopsis() {
+        val messages = listOf(
+            RawTelegramMessage(
+                messageId = 10L,
+                chatId = -100L,
+                dateEpochSec = 1000,
+                kind = RawMessageKind.PHOTO,
+                fileId = 55,
+                caption = "Hábitos Atômicos\nUm guia prático sobre como criar bons hábitos todos os dias.",
+            ),
+            RawTelegramMessage(
+                messageId = 11L,
+                chatId = -100L,
+                dateEpochSec = 1005,
+                kind = RawMessageKind.DOCUMENT,
+                fileId = 56,
+                fileName = "Habitos_Atomicos.pdf",
+                mimeType = "application/pdf",
+                fileSize = 5_000_000L,
+            ),
+        )
+        val grouped = ChannelMessageGrouper.groupLibraryDocuments(messages)
+        assertEquals(1, grouped.size)
+        assertEquals("Habitos Atomicos", grouped[0].parsed.cleanTitle)
+        assertEquals(MediaType.BOOK, grouped[0].parsed.mediaType)
+        assertEquals("PDF", grouped[0].parsed.quality)
+        assertEquals(55, grouped[0].posterPhotoFileId)
     }
 }

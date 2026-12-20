@@ -25,6 +25,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -165,7 +167,7 @@ fun ChannelsScreen(container: AppContainer) {
         } else if (syncStatus.videosIndexed > 0) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "Última sincronização: ${syncStatus.videosIndexed} vídeos processados.",
+                "Última sincronização: ${syncStatus.videosIndexed} itens processados.",
                 color = TeleFlixColors.SuccessGreen,
                 fontSize = 12.sp,
             )
@@ -207,44 +209,73 @@ fun ChannelsScreen(container: AppContainer) {
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = channel.title,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                            )
-                            val tags = buildList {
-                                if (channel.isForum) add("Com tópicos")
-                                when {
-                                    channel.videoCount > 0 -> add("${channel.videoCount} vídeos")
-                                    channel.lastSyncedAt > 0L -> add("Sincronizado • 0 vídeos diretos (pode usar links/bot)")
-                                    else -> add("Ainda não sincronizado")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = channel.title,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp,
+                                )
+                                val tags = buildList {
+                                    if (channel.isForum) add("Com tópicos")
+                                    when {
+                                        channel.videoCount > 0 -> add("${channel.videoCount} itens")
+                                        channel.lastSyncedAt > 0L -> add("Sincronizado • 0 arquivos diretos (pode usar links/bot)")
+                                        else -> add("Ainda não sincronizado")
+                                    }
                                 }
+                                Text(
+                                    text = tags.joinToString(" • "),
+                                    color = TeleFlixColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                )
                             }
-                            Text(
-                                text = tags.joinToString(" • "),
-                                color = TeleFlixColors.TextSecondary,
-                                fontSize = 12.sp,
+                            Switch(
+                                checked = channel.enabled,
+                                onCheckedChange = { checked ->
+                                    scope.launch { container.channelDao.setEnabled(channel.chatId, checked) }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedTrackColor = TeleFlixColors.PrimaryRed,
+                                    checkedThumbColor = Color.White,
+                                ),
                             )
                         }
-                        Switch(
-                            checked = channel.enabled,
-                            onCheckedChange = { checked ->
-                                scope.launch { container.channelDao.setEnabled(channel.chatId, checked) }
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = TeleFlixColors.PrimaryRed,
-                                checkedThumbColor = Color.White,
-                            ),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                "MOVIES_SERIES" to "Filmes/Séries",
+                                "COURSES" to "Cursos",
+                                "LIBRARY" to "Biblioteca",
+                            ).forEach { (catKey, catLabel) ->
+                                FilterChip(
+                                    selected = channel.category == catKey,
+                                    onClick = {
+                                        scope.launch { container.channelDao.setCategory(channel.chatId, catKey) }
+                                    },
+                                    label = { Text(catLabel, fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = TeleFlixColors.PrimaryRed.copy(alpha = 0.28f),
+                                        selectedLabelColor = Color.White,
+                                        containerColor = TeleFlixColors.SurfaceElevated,
+                                        labelColor = TeleFlixColors.TextSecondary,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
             }
