@@ -10,6 +10,8 @@ import com.teleflix.app.data.sync.CatalogSyncRepository
 import com.teleflix.app.data.telegram.TelegramClientManager
 import com.teleflix.app.data.tmdb.TmdbEnricher
 import com.teleflix.app.streaming.LocalStreamingServer
+import com.teleflix.app.update.AppUpdateManager
+import com.teleflix.app.update.UpdateCheckWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,6 +57,12 @@ class AppContainer(context: Context) {
     private val dlnaCastManager = DlnaCastManager(appContext, okHttpClient)
     private val googleCastManager = GoogleCastManager(appContext)
 
+    val updateManager = AppUpdateManager(
+        context = appContext,
+        okHttpClient = okHttpClient,
+        settingsRepository = settingsRepository,
+    )
+
     val castCoordinator = CastCoordinator(
         context = appContext,
         localServer = localStreamingServer,
@@ -72,6 +80,7 @@ class AppContainer(context: Context) {
 
     fun bootstrap() {
         castCoordinator.initialize()
+        UpdateCheckWorker.schedule(appContext)
         appScope.launch {
             val settings = settingsRepository.getSettings()
             if (settings.hasTelegramCredentials) {
@@ -79,6 +88,9 @@ class AppContainer(context: Context) {
             }
             // Enforce user's max cache preference silently on launch
             telegramClient.clearVideoCache(keepMaxMb = settings.maxCacheMb)
+            if (settings.autoCheckUpdates) {
+                updateManager.checkForUpdates(notifyIfAvailable = true, userInitiated = false)
+            }
         }
     }
 }

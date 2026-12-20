@@ -18,6 +18,11 @@ val localProperties = Properties().apply {
 val buildTelegramApiId: Int = localProperties.getProperty("TELEFLIX_TELEGRAM_API_ID")?.trim()?.toIntOrNull() ?: 0
 val buildTelegramApiHash: String = localProperties.getProperty("TELEFLIX_TELEGRAM_API_HASH")?.trim().orEmpty()
 val buildTmdbApiKey: String = localProperties.getProperty("TELEFLIX_TMDB_API_KEY")?.trim().orEmpty()
+val buildGithubToken: String = localProperties.getProperty("DEARO_GITHUB_TOKEN")?.trim().orEmpty()
+val buildGithubRepo: String = localProperties.getProperty("DEARO_GITHUB_REPO")?.trim()?.ifBlank { null } ?: "thiagodearo/teleflix"
+val buildCommitSha: String = System.getenv("GITHUB_SHA")?.trim()?.take(7)?.takeIf { it.isNotBlank() }
+    ?: localProperties.getProperty("DEARO_GIT_COMMIT_SHA")?.trim()?.take(7)?.takeIf { it.isNotBlank() }
+    ?: "local"
 
 fun String.toBuildConfigString(): String = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
@@ -29,14 +34,17 @@ android {
         applicationId = "com.teleflix.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("int", "DEFAULT_TELEGRAM_API_ID", buildTelegramApiId.toString())
         buildConfigField("String", "DEFAULT_TELEGRAM_API_HASH", buildTelegramApiHash.toBuildConfigString())
         buildConfigField("String", "DEFAULT_TMDB_API_KEY", buildTmdbApiKey.toBuildConfigString())
+        buildConfigField("String", "DEFAULT_GITHUB_TOKEN", buildGithubToken.toBuildConfigString())
+        buildConfigField("String", "GITHUB_REPO", buildGithubRepo.toBuildConfigString())
+        buildConfigField("String", "GIT_COMMIT_SHA", buildCommitSha.toBuildConfigString())
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")

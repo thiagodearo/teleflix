@@ -22,6 +22,8 @@ data class UserSettings(
     val tmdbLanguage: String,
     val maxCacheMb: Int,
     val onboardingCompleted: Boolean,
+    val githubToken: String,
+    val autoCheckUpdates: Boolean,
 ) {
     val hasTelegramCredentials: Boolean
         get() = telegramApiId > 0 && telegramApiHash.isNotBlank()
@@ -39,6 +41,9 @@ class UserSettingsRepository(private val context: Context) {
         val TMDB_LANGUAGE = stringPreferencesKey("tmdb_language")
         val MAX_CACHE_MB = intPreferencesKey("max_cache_mb")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val GITHUB_TOKEN = stringPreferencesKey("github_token")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val LAST_NOTIFIED_UPDATE_KEY = stringPreferencesKey("last_notified_update_key")
     }
 
     val settingsFlow: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
@@ -48,6 +53,8 @@ class UserSettingsRepository(private val context: Context) {
         val language = prefs[Keys.TMDB_LANGUAGE] ?: "pt-BR"
         val maxCache = prefs[Keys.MAX_CACHE_MB] ?: 1024
         val onboarded = prefs[Keys.ONBOARDING_COMPLETED] ?: (apiId > 0 && apiHash.isNotBlank())
+        val githubToken = prefs[Keys.GITHUB_TOKEN]?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_GITHUB_TOKEN
+        val autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true
 
         UserSettings(
             telegramApiId = apiId,
@@ -56,6 +63,8 @@ class UserSettingsRepository(private val context: Context) {
             tmdbLanguage = language,
             maxCacheMb = maxCache,
             onboardingCompleted = onboarded,
+            githubToken = githubToken,
+            autoCheckUpdates = autoCheckUpdates,
         )
     }
 
@@ -86,6 +95,28 @@ class UserSettingsRepository(private val context: Context) {
     suspend fun setMaxCacheMb(maxCacheMb: Int) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.MAX_CACHE_MB] = maxCacheMb.coerceIn(256, 16384)
+        }
+    }
+
+    suspend fun setGithubToken(token: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.GITHUB_TOKEN] = token.trim()
+        }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.AUTO_CHECK_UPDATES] = enabled
+        }
+    }
+
+    suspend fun getLastNotifiedUpdateKey(): String {
+        return context.settingsDataStore.data.first()[Keys.LAST_NOTIFIED_UPDATE_KEY].orEmpty()
+    }
+
+    suspend fun setLastNotifiedUpdateKey(key: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.LAST_NOTIFIED_UPDATE_KEY] = key
         }
     }
 }

@@ -69,6 +69,18 @@ class LocalStreamingServer(
     @Volatile
     private var lastActiveSubtitleId: String? = null
 
+    @Volatile
+    private var browserRevision: Long = 0L
+
+    @Volatile
+    private var browserPlaying: Boolean = true
+
+    @Volatile
+    private var browserSeekNonce: Long = 0L
+
+    @Volatile
+    private var browserSeekTargetSec: Long = 0L
+
     fun registerStream(source: MediaSourceEntity, displayTitle: String, posterUrl: String?): String {
         val stream = RegisteredStream(
             sourceId = source.id,
@@ -83,7 +95,24 @@ class LocalStreamingServer(
         )
         registeredStreams[source.id] = stream
         lastActiveStream = stream
+        browserPlaying = true
+        browserRevision++
         return buildStreamUrl(stream)
+    }
+
+    fun setBrowserPlaying(playing: Boolean) {
+        browserPlaying = playing
+    }
+
+    fun seekBrowserTo(positionSec: Long) {
+        browserSeekTargetSec = positionSec.coerceAtLeast(0L)
+        browserSeekNonce++
+    }
+
+    fun clearBrowserStream() {
+        lastActiveStream = null
+        browserPlaying = false
+        browserRevision++
     }
 
     fun registerSubtitleFromUri(uri: Uri): String? {
@@ -124,6 +153,7 @@ class LocalStreamingServer(
 
         return when {
             uriPath == "/" || uriPath == "/index.html" -> serveBrowserPlayerPage()
+            uriPath == "/api/state" -> serveBrowserStateJson()
             uriPath.startsWith("/subtitle/") -> serveSubtitle(uriPath)
             uriPath.startsWith("/stream/") -> serveVideoStream(session, uriPath)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
@@ -212,58 +242,138 @@ class LocalStreamingServer(
         return addCorsHeaders(response)
     }
 
-    private fun serveBrowserPlayerPage(): Response {
+    private fun serveBrowserStateJson(): Response {
         val stream = lastActiveStream
         val videoUrl = stream?.let { "/stream/${it.sourceId}/${URLEncoder.encode(it.fileName, "UTF-8").replace("+", "%20")}" }
-        val title = stream?.title ?: "Dearo Streamings TV Player"
-        val subTag = lastActiveSubtitleId?.let { subId ->
+        val subtitleUrl = lastActiveSubtitleId?.let { subId ->
             val sub = registeredSubtitles[subId]
             val ext = if (sub?.mimeType == "text/vtt") "vtt" else "srt"
-            """<track kind="subtitles" src="/subtitle/$subId.$ext" srclang="pt" label="Português" default>"""
-        }.orEmpty()
+            "/subtitle/$subId.$ext"
+        }
+        val titleEscaped = (stream?.title ?: "")
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", " ")
+        val videoJson = videoUrl?.let { "\"$it\"" } ?: "null"
+        val subJson = subtitleUrl?.let { "\"$it\"" } ?: "null"
+        val json = """{"revision":$browserRevision,"title":"$titleEscaped","videoUrl":$videoJson,"subtitleUrl":$subJson,"playing":$browserPlaying,"seekNonce":$browserSeekNonce,"seekSec":$browserSeekTargetSec}"""
+        val resp = newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json)
+        resp.addHeader("Cache-Control", "no-store, no-cache, must-revalidate")
+        return addCorsHeaders(resp)
+    }
 
-        val html = if (videoUrl != null) {
-            """
+    private fun serveBrowserPlayerPage(): Response {
+        val html = """
             <!DOCTYPE html>
             <html lang="pt-BR">
             <head>
               <meta charset="utf-8">
               <meta name="viewport" content="width=device-width,initial-scale=1">
-              <title>$title - Dearo Streamings</title>
-              <style>
-                body { margin:0; background:#0b0b0f; color:#fff; font-family:sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; }
-                h2 { font-size:1.3rem; margin:16px; text-align:center; }
-                video { width:95vw; max-width:1280px; max-height:80vh; background:#000; border-radius:8px; }
-                .brand { color:#e50914; font-weight:800; letter-spacing:2px; margin-top:12px; }
-              </style>
-            </head>
-            <body>
-              <div class="brand">DEARO STREAMINGS</div>
-              <h2>$title</h2>
-              <video controls autoplay playsinline src="$videoUrl">$subTag</video>
-            </body>
-            </html>
-            """.trimIndent()
-        } else {
-            """
-            <!DOCTYPE html>
-            <html lang="pt-BR">
-            <head>
-              <meta charset="utf-8">
               <title>Dearo Streamings TV Player</title>
               <style>
-                body { margin:0; background:#0b0b0f; color:#fff; font-family:sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; text-align:center; padding:24px; }
-                .brand { color:#e50914; font-size:2rem; font-weight:800; letter-spacing:3px; }
-                p { color:#b3b3bd; max-width:480px; }
+                * { box-sizing: border-box; }
+                body { margin:0; background:#0b0b0f; color:#fff; font-family:-apple-system,BlinkMacSystemFont,sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; padding:16px; }
+                .brand { color:#e50914; font-size:1.6rem; font-weight:900; letter-spacing:3px; margin-bottom:8px; }
+                h2 { font-size:1.2rem; margin:6px 0 14px; text-align:center; font-weight:600; }
+                .status { color:#b3b3bd; font-size:0.95rem; text-align:center; max-width:540px; line-height:1.5; }
+                .player-wrap { display:none; flex-direction:column; align-items:center; width:100%; max-width:1280px; }
+                video { width:100%; max-height:76vh; background:#000; border-radius:10px; outline:none; }
+                .actions { margin-top:12px; display:flex; gap:12px; }
+                button { background:#e50914; color:#fff; border:none; padding:10px 20px; border-radius:8px; font-size:1rem; font-weight:700; cursor:pointer; }
+                button:focus { outline:3px solid #fff; }
               </style>
             </head>
             <body>
               <div class="brand">DEARO STREAMINGS</div>
-              <p>Escolha um filme ou episódio no celular e toque em <strong>Transmitir</strong> para reproduzir aqui na TV ou Fire TV Stick.</p>
+              <div id="waiting">
+                <p class="status">Receptor pronto para <strong>Fire TV Stick</strong> e <strong>Smart TV</strong>.<br>Escolha um filme ou episódio no celular e toque em <strong>Enviar para Fire TV / Navegador</strong> — o vídeo inicia aqui automaticamente.</p>
+              </div>
+              <div id="playerWrap" class="player-wrap">
+                <h2 id="title"></h2>
+                <video id="video" controls autoplay playsinline></video>
+                <div class="actions">
+                  <button id="fsBtn" onclick="enterFs()">Tela cheia</button>
+                </div>
+              </div>
+              <script>
+                var currentRevision = -1;
+                var currentSeekNonce = 0;
+                var lastPlaying = true;
+                var video = document.getElementById('video');
+                var waiting = document.getElementById('waiting');
+                var playerWrap = document.getElementById('playerWrap');
+                var titleEl = document.getElementById('title');
+
+                function enterFs() {
+                  if (video.requestFullscreen) video.requestFullscreen();
+                  else if (video.webkitRequestFullscreen) video.webkitRequestFullscreen();
+                }
+
+                function poll() {
+                  fetch('/api/state', { cache: 'no-store' })
+                    .then(function(r) { return r.json(); })
+                    .then(function(state) {
+                      if (!state.videoUrl) {
+                        if (currentRevision !== state.revision) {
+                          currentRevision = state.revision;
+                          video.pause();
+                          video.removeAttribute('src');
+                          video.load();
+                          playerWrap.style.display = 'none';
+                          waiting.style.display = 'block';
+                        }
+                        return;
+                      }
+                      if (state.revision !== currentRevision) {
+                        currentRevision = state.revision;
+                        currentSeekNonce = state.seekNonce;
+                        lastPlaying = state.playing;
+                        waiting.style.display = 'none';
+                        playerWrap.style.display = 'flex';
+                        titleEl.textContent = state.title || 'Dearo Streamings';
+                        video.innerHTML = '';
+                        if (state.subtitleUrl) {
+                          var tr = document.createElement('track');
+                          tr.kind = 'subtitles';
+                          tr.src = state.subtitleUrl;
+                          tr.srclang = 'pt';
+                          tr.label = 'Português';
+                          tr.default = true;
+                          video.appendChild(tr);
+                        }
+                        video.src = state.videoUrl;
+                        if (state.seekSec > 5) {
+                          video.onloadedmetadata = function() {
+                            video.currentTime = state.seekSec;
+                            video.onloadedmetadata = null;
+                          };
+                        }
+                        var p = video.play();
+                        if (p && p.catch) p.catch(function(){});
+                      } else {
+                        if (state.seekNonce !== currentSeekNonce) {
+                          currentSeekNonce = state.seekNonce;
+                          video.currentTime = state.seekSec;
+                        }
+                        if (state.playing !== lastPlaying) {
+                          lastPlaying = state.playing;
+                          if (state.playing) {
+                            var p2 = video.play();
+                            if (p2 && p2.catch) p2.catch(function(){});
+                          } else {
+                            video.pause();
+                          }
+                        }
+                      }
+                    })
+                    .catch(function(){});
+                }
+                poll();
+                setInterval(poll, 1500);
+              </script>
             </body>
             </html>
-            """.trimIndent()
-        }
+        """.trimIndent()
         return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
     }
 

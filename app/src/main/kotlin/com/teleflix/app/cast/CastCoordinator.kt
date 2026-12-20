@@ -19,6 +19,7 @@ enum class ActiveCastProtocol {
     NONE,
     DLNA,
     GOOGLE_CAST,
+    WEB_RECEIVER,
 }
 
 data class ActiveCastState(
@@ -156,6 +157,28 @@ class CastCoordinator(
         )
     }
 
+    fun castToWebReceiver(
+        source: MediaSourceEntity,
+        displayTitle: String,
+        posterUrl: String?,
+        startPositionSec: Long = 0L,
+    ) {
+        StreamingForegroundService.start(context, displayTitle)
+        ensureServerStarted()
+        localServer.registerStream(source, displayTitle, posterUrl)
+        if (startPositionSec > 5L) {
+            localServer.seekBrowserTo(startPositionSec)
+        }
+        _activeCast.value = ActiveCastState(
+            protocol = ActiveCastProtocol.WEB_RECEIVER,
+            deviceName = "Fire TV / Navegador",
+            mediaTitle = displayTitle,
+            isPlaying = true,
+            positionSec = startPositionSec,
+            durationSec = source.durationSec.toLong(),
+        )
+    }
+
     fun togglePlayPause() {
         val current = _activeCast.value
         scope.launch {
@@ -170,6 +193,12 @@ class CastCoordinator(
                 ActiveCastProtocol.GOOGLE_CAST -> {
                     googleCastManager.togglePlayPause()
                     _activeCast.value = _activeCast.value.copy(isPlaying = !current.isPlaying)
+                }
+
+                ActiveCastProtocol.WEB_RECEIVER -> {
+                    val next = !current.isPlaying
+                    localServer.setBrowserPlaying(next)
+                    _activeCast.value = _activeCast.value.copy(isPlaying = next)
                 }
 
                 ActiveCastProtocol.NONE -> Unit
@@ -191,6 +220,11 @@ class CastCoordinator(
                     _activeCast.value = _activeCast.value.copy(positionSec = positionSec)
                 }
 
+                ActiveCastProtocol.WEB_RECEIVER -> {
+                    localServer.seekBrowserTo(positionSec)
+                    _activeCast.value = _activeCast.value.copy(positionSec = positionSec)
+                }
+
                 ActiveCastProtocol.NONE -> Unit
             }
         }
@@ -200,6 +234,7 @@ class CastCoordinator(
         scope.launch {
             dlnaManager.stop()
             googleCastManager.stopSession()
+            localServer.clearBrowserStream()
             _activeCast.value = ActiveCastState()
             StreamingForegroundService.stop(context)
         }

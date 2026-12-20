@@ -4,4 +4,5 @@
     <string name="cast_notification_channel_name">Transmissão e Streaming</string>
     <string name="cast_notification_title">Dearo Streamings em transmissão</string>
     <string name="cast_notification_stop">Parar</string>
+    <string name="update_notification_channel_name">Atualizações do aplicativo</string>
 </resources>

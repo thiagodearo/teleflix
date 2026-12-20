@@ -18,20 +18,26 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +67,7 @@ import com.teleflix.app.ui.screens.search.SearchScreen
 import com.teleflix.app.ui.screens.settings.SettingsScreen
 import com.teleflix.app.ui.screens.setup.SetupScreen
 import com.teleflix.app.ui.theme.TeleFlixColors
+import kotlinx.coroutines.launch
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -94,9 +101,11 @@ private val topLevelTabs = listOf(
 @Composable
 fun TeleFlixNavHost(container: AppContainer) {
     val navController = rememberNavController()
+    val scope = rememberCoroutineScope()
     val settingsState by container.settingsRepository.settingsFlow.collectAsState(initial = null)
     val authState by container.telegramClient.authState.collectAsState()
     val activeCast by container.castCoordinator.activeCast.collectAsState()
+    val updateState by container.updateManager.state.collectAsState()
 
     var showCastSheet by remember { mutableStateOf(false) }
     var castMediaRequest by remember { mutableStateOf<CastMediaRequest?>(null) }
@@ -335,6 +344,66 @@ fun TeleFlixNavHost(container: AppContainer) {
             castCoordinator = container.castCoordinator,
             mediaRequest = castMediaRequest,
             onDismiss = { showCastSheet = false },
+        )
+    }
+
+    val pendingUpdate = updateState.availableUpdate
+    if (pendingUpdate != null && pendingUpdate.updateKey != updateState.dismissedUpdateKey) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!updateState.isDownloading) container.updateManager.dismissDialogForCurrentUpdate()
+            },
+            containerColor = TeleFlixColors.Surface,
+            titleContentColor = TeleFlixColors.TextPrimary,
+            textContentColor = TeleFlixColors.TextSecondary,
+            title = {
+                Text(
+                    text = "Nova atualização disponível!",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val label = buildString {
+                        append(pendingUpdate.versionName)
+                        if (pendingUpdate.commitSha.isNotBlank()) append(" (${pendingUpdate.commitSha})")
+                    }
+                    Text("Uma nova versão do Dearo Streamings ($label) foi publicada no GitHub.")
+                    if (updateState.isDownloading) {
+                        LinearProgressIndicator(
+                            progress = { updateState.downloadProgress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = TeleFlixColors.PrimaryRed,
+                        )
+                        Text(
+                            text = "Baixando APK... ${(updateState.downloadProgress * 100).toInt()}%",
+                            fontSize = 12.sp,
+                            color = TeleFlixColors.TextPrimary,
+                        )
+                    } else if (!updateState.statusMessage.isNullOrBlank()) {
+                        Text(updateState.statusMessage!!, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch { container.updateManager.downloadAndInstall(pendingUpdate) }
+                    },
+                    enabled = !updateState.isDownloading,
+                    colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                ) {
+                    Text(if (updateState.isDownloading) "Baixando..." else "Baixar e instalar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { container.updateManager.dismissDialogForCurrentUpdate() },
+                    enabled = !updateState.isDownloading,
+                ) {
+                    Text("Depois", color = TeleFlixColors.TextSecondary)
+                }
+            },
         )
     }
 }

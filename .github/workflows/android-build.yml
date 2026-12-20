@@ -35,6 +35,7 @@ jobs:
           TELEFLIX_TELEGRAM_API_ID: ${{ secrets.TELEFLIX_TELEGRAM_API_ID }}
           TELEFLIX_TELEGRAM_API_HASH: ${{ secrets.TELEFLIX_TELEGRAM_API_HASH }}
           TELEFLIX_TMDB_API_KEY: ${{ secrets.TELEFLIX_TMDB_API_KEY }}
+          DEARO_GITHUB_TOKEN: ${{ secrets.DEARO_GITHUB_TOKEN }}
         run: |
           if [ -n "$TELEFLIX_TELEGRAM_API_ID" ]; then
             echo "TELEFLIX_TELEGRAM_API_ID=$TELEFLIX_TELEGRAM_API_ID" >> local.properties
@@ -44,6 +45,9 @@ jobs:
           fi
           if [ -n "$TELEFLIX_TMDB_API_KEY" ]; then
             echo "TELEFLIX_TMDB_API_KEY=$TELEFLIX_TMDB_API_KEY" >> local.properties
+          fi
+          if [ -n "$DEARO_GITHUB_TOKEN" ]; then
+            echo "DEARO_GITHUB_TOKEN=$DEARO_GITHUB_TOKEN" >> local.properties
           fi
           ./gradlew :app:assembleDebug --stacktrace
 
@@ -60,15 +64,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="latest-apk"
+          VER_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | grep -oE '[0-9]+')
+          VER_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          NOTES="Dearo Streamings v${VER_NAME} (versionName:${VER_NAME} | versionCode:${VER_CODE} | commit:${GITHUB_SHA::7}). Baixe o arquivo dearo-streamings-debug.apk e instale no Android."
           cp app/build/outputs/apk/debug/app-debug.apk dearo-streamings-debug.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dearo-streamings-debug.apk --clobber
             gh release edit "$TAG" \
-              --title "Dearo Streamings Debug APK (Mais recente)" \
-              --notes "APK debug atualizado automaticamente pelo GitHub Actions (commit ${GITHUB_SHA::7}). Baixe o arquivo dearo-streamings-debug.apk e instale no Android."
+              --title "Dearo Streamings v${VER_NAME} (Mais recente)" \
+              --notes "$NOTES"
           else
             gh release create "$TAG" dearo-streamings-debug.apk \
-              --title "Dearo Streamings Debug APK (Mais recente)" \
-              --notes "APK debug gerado automaticamente pelo GitHub Actions (commit ${GITHUB_SHA::7}). Baixe o arquivo dearo-streamings-debug.apk e instale no Android." \
+              --title "Dearo Streamings v${VER_NAME} (Mais recente)" \
+              --notes "$NOTES" \
               --latest
           fi

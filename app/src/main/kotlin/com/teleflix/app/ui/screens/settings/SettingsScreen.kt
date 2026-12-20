@@ -20,13 +20,17 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -34,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -42,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.teleflix.app.AppContainer
+import com.teleflix.app.BuildConfig
 import com.teleflix.app.ui.theme.TeleFlixColors
 import kotlinx.coroutines.launch
 
@@ -59,6 +65,9 @@ fun SettingsScreen(
     var tmdbLang by remember { mutableStateOf("pt-BR") }
     var maxCacheMb by remember { mutableFloatStateOf(1024f) }
     var usedCacheMb by remember { mutableLongStateOf(0L) }
+    var githubTokenText by remember { mutableStateOf("") }
+    var autoCheckUpdates by remember { mutableStateOf(true) }
+    val updateState by container.updateManager.state.collectAsState()
 
     LaunchedEffect(Unit) {
         val s = container.settingsRepository.getSettings()
@@ -67,6 +76,8 @@ fun SettingsScreen(
         tmdbKeyText = s.tmdbApiKey
         tmdbLang = s.tmdbLanguage
         maxCacheMb = s.maxCacheMb.toFloat()
+        githubTokenText = s.githubToken
+        autoCheckUpdates = s.autoCheckUpdates
         usedCacheMb = container.telegramClient.getVideoCacheSizeMb()
     }
 
@@ -180,6 +191,121 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Limpar cache agora", color = Color.White)
+                }
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = TeleFlixColors.Surface),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Atualizações automáticas (GitHub)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(
+                    "Versão atual: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE} • ${BuildConfig.GIT_COMMIT_SHA})",
+                    color = TeleFlixColors.TextSecondary,
+                    fontSize = 12.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Notificar novas versões",
+                        color = TeleFlixColors.TextPrimary,
+                        fontSize = 14.sp,
+                    )
+                    Switch(
+                        checked = autoCheckUpdates,
+                        onCheckedChange = { checked ->
+                            autoCheckUpdates = checked
+                            scope.launch { container.settingsRepository.setAutoCheckUpdates(checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = TeleFlixColors.PrimaryRed,
+                            checkedThumbColor = Color.White,
+                        ),
+                    )
+                }
+                OutlinedTextField(
+                    value = githubTokenText,
+                    onValueChange = { githubTokenText = it.trim() },
+                    label = { Text("GitHub Token (repo privado)") },
+                    placeholder = { Text("github_pat_... (Contents: Read)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Como o repositório é privado, informe um Token somente leitura do GitHub (Contents: Read) para o app detectar e baixar atualizações automaticamente.",
+                    color = TeleFlixColors.TextMuted,
+                    fontSize = 11.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                container.settingsRepository.setGithubToken(githubTokenText)
+                                Toast.makeText(context, "Token salvo!", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Salvar token", color = Color.White)
+                    }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                container.settingsRepository.setGithubToken(githubTokenText)
+                                container.updateManager.checkForUpdates(notifyIfAvailable = true, userInitiated = true)
+                            }
+                        },
+                        enabled = !updateState.isChecking && !updateState.isDownloading,
+                        colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (updateState.isChecking) "Buscando..." else "Verificar agora", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (updateState.isDownloading) {
+                    LinearProgressIndicator(
+                        progress = { updateState.downloadProgress },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = TeleFlixColors.PrimaryRed,
+                    )
+                }
+
+                if (!updateState.statusMessage.isNullOrBlank()) {
+                    Text(
+                        text = updateState.statusMessage!!,
+                        color = if (updateState.availableUpdate != null) TeleFlixColors.SuccessGreen else TeleFlixColors.TextSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+
+                val foundUpdate = updateState.availableUpdate
+                if (foundUpdate != null) {
+                    Button(
+                        onClick = {
+                            scope.launch { container.updateManager.downloadAndInstall(foundUpdate) }
+                        },
+                        enabled = !updateState.isDownloading,
+                        colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (updateState.isDownloading) {
+                                "Baixando ${(updateState.downloadProgress * 100).toInt()}%..."
+                            } else {
+                                "Baixar e instalar ${foundUpdate.versionName}"
+                            },
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }

@@ -374,7 +374,7 @@ fun CastPickerSheet(
             HorizontalDivider(color = TeleFlixColors.Divider)
 
             Text(
-                text = "Fire TV Stick / Navegador da TV",
+                text = "Fire TV Stick (Silk Browser) / Navegador da TV",
                 color = TeleFlixColors.TextSecondary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -384,7 +384,7 @@ fun CastPickerSheet(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -396,10 +396,11 @@ fun CastPickerSheet(
                         }
                         IconButton(onClick = {
                             if (mediaRequest != null) {
-                                castCoordinator.prepareStreamUrl(
-                                    mediaRequest.source,
-                                    mediaRequest.displayTitle,
-                                    mediaRequest.posterUrl,
+                                castCoordinator.castToWebReceiver(
+                                    source = mediaRequest.source,
+                                    displayTitle = mediaRequest.displayTitle,
+                                    posterUrl = mediaRequest.posterUrl,
+                                    startPositionSec = mediaRequest.startPositionMs / 1000L,
                                 )
                             }
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -409,8 +410,30 @@ fun CastPickerSheet(
                             Icon(Icons.Default.ContentCopy, contentDescription = "Copiar", tint = Color.White)
                         }
                     }
+                    if (mediaRequest != null) {
+                        Button(
+                            onClick = {
+                                castCoordinator.castToWebReceiver(
+                                    source = mediaRequest.source,
+                                    displayTitle = mediaRequest.displayTitle,
+                                    posterUrl = mediaRequest.posterUrl,
+                                    startPositionSec = mediaRequest.startPositionMs / 1000L,
+                                )
+                                Toast.makeText(
+                                    context,
+                                    "Enviado! Abra $browserUrl no Silk Browser do Fire TV Stick.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Enviar para Fire TV Stick / Navegador", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     Text(
-                        text = "No navegador da TV Samsung (Internet) ou Fire TV Stick (Silk Browser), abra este endereço — ou use DLNA acima.",
+                        text = "O Fire TV Stick não tem Chromecast nem DLNA nativo. Abra o Silk Browser no endereço acima (salve nos favoritos!) — o vídeo inicia e troca automaticamente quando você enviar pelo celular. Se preferir DLNA na lista acima, instale AirScreen ou Kodi (UPnP) no Fire Stick.",
                         color = TeleFlixColors.TextSecondary,
                         fontSize = 12.sp,
                     )
