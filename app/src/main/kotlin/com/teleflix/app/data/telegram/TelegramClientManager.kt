@@ -63,6 +63,13 @@ data class TelegramChannelInfo(
     val isForum: Boolean,
 )
 
+data class HistoryPageResult(
+    val mappedMessages: List<RawTelegramMessage>,
+    val rawCount: Int,
+    val oldestMessageId: Long,
+    val errorMessage: String? = null,
+)
+
 class TelegramClientManager(
     private val context: Context,
 ) {
@@ -297,8 +304,13 @@ class TelegramClientManager(
         fromMessageId: Long = 0L,
         limit: Int = 100,
         topicTitles: Map<Int, String> = emptyMap(),
-    ): Pair<List<RawTelegramMessage>, Long> = withContext(Dispatchers.IO) {
-        val activeClient = client ?: return@withContext emptyList<RawTelegramMessage>() to 0L
+    ): HistoryPageResult = withContext(Dispatchers.IO) {
+        val activeClient = client ?: return@withContext HistoryPageResult(
+            mappedMessages = emptyList(),
+            rawCount = 0,
+            oldestMessageId = 0L,
+            errorMessage = "Cliente Telegram desconectado.",
+        )
         val res = activeClient.getChatHistory(
             chatId = chatId,
             fromMessageId = fromMessageId,
@@ -306,11 +318,27 @@ class TelegramClientManager(
             limit = limit,
             onlyLocal = false,
         )
-        val messagesPage = (res as? TdlResult.Success)?.result ?: return@withContext emptyList<RawTelegramMessage>() to 0L
-        val rawMessages = messagesPage.messages.filterNotNull()
-        val mapped = rawMessages.mapNotNull { mapMessage(it, topicTitles) }
-        val oldestId = rawMessages.lastOrNull()?.id ?: 0L
-        mapped to oldestId
+        when (res) {
+            is TdlResult.Success -> {
+                val rawMessages = res.result.messages.filterNotNull()
+                val mapped = rawMessages.mapNotNull { mapMessage(it, topicTitles) }
+                val oldestId = rawMessages.lastOrNull()?.id ?: 0L
+                HistoryPageResult(
+                    mappedMessages = mapped,
+                    rawCount = rawMessages.size,
+                    oldestMessageId = oldestId,
+                )
+            }
+
+            is TdlResult.Failure -> {
+                HistoryPageResult(
+                    mappedMessages = emptyList(),
+                    rawCount = 0,
+                    oldestMessageId = 0L,
+                    errorMessage = res.message.ifBlank { "TDLib erro ${res.code}" },
+                )
+            }
+        }
     }
 
     private fun mapMessage(
@@ -485,15 +513,17 @@ class TelegramClientManager(
 
     suspend fun downloadThumbnail(fileId: Int): String? = withContext(Dispatchers.IO) {
         val activeClient = client ?: return@withContext null
-        val res = activeClient.downloadFile(
-            fileId = fileId,
-            priority = 16,
-            offset = 0L,
-            limit = 0L,
-            synchronous = true,
-        )
-        val file = (res as? TdlResult.Success)?.result ?: return@withContext null
-        file.local.path.takeIf { it.isNotBlank() && JavaFile(it).exists() }
+        withTimeoutOrNull(8_000L) {
+            val res = activeClient.downloadFile(
+                fileId = fileId,
+                priority = 16,
+                offset = 0L,
+                limit = 0L,
+                synchronous = true,
+            )
+            val file = (res as? TdlResult.Success)?.result ?: return@withTimeoutOrNull null
+            file.local.path.takeIf { it.isNotBlank() && JavaFile(it).exists() }
+        }
     }
 
     fun getVideoCacheSizeMb(): Long {

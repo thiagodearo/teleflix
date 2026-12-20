@@ -120,7 +120,7 @@ fun ChannelsScreen(container: AppContainer) {
         Spacer(Modifier.height(12.dp))
 
         Button(
-            onClick = { scope.launch { container.syncRepository.syncEnabledChannels() } },
+            onClick = { container.syncRepository.startSyncEnabledChannels() },
             enabled = !syncStatus.isSyncing,
             colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
             shape = RoundedCornerShape(10.dp),
@@ -131,7 +131,7 @@ fun ChannelsScreen(container: AppContainer) {
             Icon(Icons.Default.Sync, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(
-                if (syncStatus.isSyncing) "Sincronizando..." else "Sincronizar Agora",
+                if (syncStatus.isSyncing) "Sincronizando em segundo plano..." else "Sincronizar Agora",
                 fontWeight = FontWeight.Bold,
             )
         }
@@ -223,8 +223,11 @@ fun ChannelsScreen(container: AppContainer) {
                             )
                             val tags = buildList {
                                 if (channel.isForum) add("Com tópicos")
-                                if (channel.videoCount > 0) add("${channel.videoCount} vídeos")
-                                else add("Ainda não sincronizado")
+                                when {
+                                    channel.videoCount > 0 -> add("${channel.videoCount} vídeos")
+                                    channel.lastSyncedAt > 0L -> add("Sincronizado • 0 vídeos diretos (pode usar links/bot)")
+                                    else -> add("Ainda não sincronizado")
+                                }
                             }
                             Text(
                                 text = tags.joinToString(" • "),
