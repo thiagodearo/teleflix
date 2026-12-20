@@ -36,6 +36,8 @@ jobs:
           TELEFLIX_TELEGRAM_API_HASH: ${{ secrets.TELEFLIX_TELEGRAM_API_HASH }}
           TELEFLIX_TMDB_API_KEY: ${{ secrets.TELEFLIX_TMDB_API_KEY }}
           DEARO_GITHUB_TOKEN: ${{ secrets.DEARO_GITHUB_TOKEN }}
+          DEARO_KEYSTORE_BASE64: ${{ secrets.DEARO_KEYSTORE_BASE64 }}
+          DEARO_KEYSTORE_PASSWORD: ${{ secrets.DEARO_KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$TELEFLIX_TELEGRAM_API_ID" ]; then
             echo "TELEFLIX_TELEGRAM_API_ID=$TELEFLIX_TELEGRAM_API_ID" >> local.properties
@@ -49,7 +51,14 @@ jobs:
           if [ -n "$DEARO_GITHUB_TOKEN" ]; then
             echo "DEARO_GITHUB_TOKEN=$DEARO_GITHUB_TOKEN" >> local.properties
           fi
+          if [ -n "$DEARO_KEYSTORE_BASE64" ] && [ -n "$DEARO_KEYSTORE_PASSWORD" ]; then
+            echo "$DEARO_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > app/dearo-signing.jks
+            echo "Assinatura fixa Dearo ativada."
+          else
+            echo "Aviso: DEARO_KEYSTORE_BASE64/PASSWORD nao configurados; usando debug keystore temporaria."
+          fi
           ./gradlew :app:assembleDebug --stacktrace
+          rm -f app/dearo-signing.jks
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

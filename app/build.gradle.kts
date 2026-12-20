@@ -23,6 +23,10 @@ val buildGithubRepo: String = localProperties.getProperty("DEARO_GITHUB_REPO")?.
 val buildCommitSha: String = System.getenv("GITHUB_SHA")?.trim()?.take(7)?.takeIf { it.isNotBlank() }
     ?: localProperties.getProperty("DEARO_GIT_COMMIT_SHA")?.trim()?.take(7)?.takeIf { it.isNotBlank() }
     ?: "local"
+val dearoKeystorePassword: String = System.getenv("DEARO_KEYSTORE_PASSWORD")?.trim()
+    ?: localProperties.getProperty("DEARO_KEYSTORE_PASSWORD")?.trim().orEmpty()
+val dearoKeystoreFile = file("dearo-signing.jks")
+val hasDearoKeystore = dearoKeystoreFile.exists() && dearoKeystorePassword.isNotBlank()
 
 fun String.toBuildConfigString(): String = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
@@ -34,8 +38,8 @@ android {
         applicationId = "com.teleflix.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "2.0.1"
+        versionCode = 8
+        versionName = "2.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -51,10 +55,24 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasDearoKeystore) {
+            create("dearo") {
+                storeFile = dearoKeystoreFile
+                storePassword = dearoKeystorePassword
+                keyAlias = "dearo"
+                keyPassword = dearoKeystorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasDearoKeystore) {
+                signingConfig = signingConfigs.getByName("dearo")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -62,6 +80,9 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            if (hasDearoKeystore) {
+                signingConfig = signingConfigs.getByName("dearo")
+            }
         }
     }
 
