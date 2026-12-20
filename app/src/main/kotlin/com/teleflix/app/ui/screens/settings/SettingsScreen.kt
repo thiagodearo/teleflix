@@ -1,7 +1,10 @@
 package com.teleflix.app.ui.screens.settings
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,11 +18,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -231,13 +237,13 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = githubTokenText,
                     onValueChange = { githubTokenText = it.trim() },
-                    label = { Text("GitHub Token (repo privado)") },
-                    placeholder = { Text("github_pat_... (Contents: Read)") },
+                    label = { Text("GitHub Token (opcional)") },
+                    placeholder = { Text("Só necessário se o repositório for privado") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Como o repositório é privado, informe um Token somente leitura do GitHub (Contents: Read) para o app detectar e baixar atualizações automaticamente.",
+                    "Em repositório público não precisa de Token — basta clicar em Verificar agora. Se o repositório for privado, informe um Token somente leitura (Contents: Read).",
                     color = TeleFlixColors.TextMuted,
                     fontSize = 11.sp,
                 )
@@ -327,6 +333,41 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Desconectar conta", color = Color(0xFFFF6B6B))
+                }
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = TeleFlixColors.Surface),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/Thiago_Dearo")))
+                    }
+                },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Default.Send, contentDescription = null, tint = TeleFlixColors.PrimaryRed)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Contato no Telegram: @Thiago_Dearo",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                    Text(
+                        "Toque aqui para abrir o chat no Telegram",
+                        color = TeleFlixColors.TextSecondary,
+                        fontSize = 12.sp,
+                    )
                 }
             }
         }

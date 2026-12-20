@@ -1,5 +1,8 @@
 package com.teleflix.app.ui.screens.home
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +29,9 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -49,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,10 +82,18 @@ fun HomeScreen(
     onOpenChannels: () -> Unit,
     onOpenCast: () -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val allTitles by container.catalogDao.observeAllTitles().collectAsState(initial = emptyList())
     val continueWatching by container.catalogDao.observeContinueWatching().collectAsState(initial = emptyList())
+    val updateState by container.updateManager.state.collectAsState()
     var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
+
+    val openContactTelegram: () -> Unit = {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/Thiago_Dearo")))
+        }
+    }
 
     val filteredTitles = remember(allTitles, selectedFilter) {
         when (selectedFilter) {
@@ -114,6 +128,7 @@ fun HomeScreen(
             EmptyCatalogView(
                 onOpenChannels = onOpenChannels,
                 onOpenCast = onOpenCast,
+                onContactClick = openContactTelegram,
             )
         } else {
             LazyColumn(
@@ -183,6 +198,10 @@ fun HomeScreen(
                     }
                     Spacer(Modifier.height(20.dp))
                 }
+
+                item(key = "contact_footer") {
+                    ContactFooter(onClick = openContactTelegram)
+                }
             }
         }
 
@@ -210,8 +229,33 @@ fun HomeScreen(
                     fontWeight = FontWeight.Black,
                     letterSpacing = 1.5.sp,
                 )
-                IconButton(onClick = onOpenCast) {
-                    Icon(Icons.Default.Cast, contentDescription = "Transmitir", tint = Color.White)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        enabled = !updateState.isChecking,
+                        onClick = {
+                            scope.launch {
+                                Toast.makeText(context, "Verificando atualizações...", Toast.LENGTH_SHORT).show()
+                                val found = container.updateManager.checkForUpdates(
+                                    notifyIfAvailable = true,
+                                    userInitiated = true,
+                                )
+                                if (found == null) {
+                                    val msg = container.updateManager.state.value.statusMessage
+                                        ?: "Você já está na versão mais recente!"
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            Icons.Default.SystemUpdate,
+                            contentDescription = "Verificar atualização",
+                            tint = if (updateState.availableUpdate != null) TeleFlixColors.PrimaryRed else Color.White,
+                        )
+                    }
+                    IconButton(onClick = onOpenCast) {
+                        Icon(Icons.Default.Cast, contentDescription = "Transmitir", tint = Color.White)
+                    }
                 }
             }
             if (allTitles.isNotEmpty()) {
@@ -472,6 +516,7 @@ private fun ContinueWatchingCard(
 private fun EmptyCatalogView(
     onOpenChannels: () -> Unit,
     onOpenCast: () -> Unit,
+    onContactClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -505,5 +550,45 @@ private fun EmptyCatalogView(
             Spacer(Modifier.width(8.dp))
             Text("Testar TVs na rede", color = Color.White)
         }
+        Spacer(Modifier.height(24.dp))
+        ContactFooter(onClick = onContactClick)
+    }
+}
+
+@Composable
+private fun ContactFooter(onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(TeleFlixColors.Surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                Icons.Default.Send,
+                contentDescription = null,
+                tint = TeleFlixColors.PrimaryRed,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "Contato no Telegram: @Thiago_Dearo",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Text(
+            text = "Toque para chamar no Telegram",
+            color = TeleFlixColors.TextMuted,
+            fontSize = 11.sp,
+        )
     }
 }
