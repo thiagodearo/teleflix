@@ -69,11 +69,11 @@ fun AuthScreen(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "TELEFLIX",
+            text = "DEARO STREAMINGS",
             color = TeleFlixColors.PrimaryRed,
-            fontSize = 36.sp,
+            fontSize = 26.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = 4.sp,
+            letterSpacing = 2.sp,
         )
         Spacer(Modifier.height(10.dp))
         Text(

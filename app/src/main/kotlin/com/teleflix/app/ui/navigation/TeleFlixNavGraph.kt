@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -115,7 +114,7 @@ fun TeleFlixNavHost(container: AppContainer) {
         return
     }
 
-    val startDestination = remember(settings.hasTelegramCredentials, authState is TelegramAuthUiState.Ready) {
+    val startDestination = remember {
         when {
             !settings.hasTelegramCredentials -> Routes.SETUP
             authState !is TelegramAuthUiState.Ready -> Routes.AUTH
@@ -126,6 +125,28 @@ fun TeleFlixNavHost(container: AppContainer) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomChrome = currentRoute in topLevelTabs.map { it.route }
+
+    fun navigateToTab(route: String) {
+        if (currentRoute == route) return
+        if (route == Routes.HOME) {
+            val popped = navController.popBackStack(Routes.HOME, inclusive = false)
+            if (!popped) {
+                navController.navigate(Routes.HOME) {
+                    popUpTo(0) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        } else {
+            navController.navigate(route) {
+                popUpTo(Routes.HOME) {
+                    inclusive = false
+                    saveState = false
+                }
+                launchSingleTop = true
+                restoreState = false
+            }
+        }
+    }
 
     LaunchedEffect(showCastSheet) {
         if (!showCastSheet) castMediaRequest = null
@@ -179,15 +200,7 @@ fun TeleFlixNavHost(container: AppContainer) {
                         topLevelTabs.forEach { tab ->
                             NavigationBarItem(
                                 selected = currentRoute == tab.route,
-                                onClick = {
-                                    navController.navigate(tab.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                onClick = { navigateToTab(tab.route) },
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
                                 label = { Text(tab.label, fontSize = 11.sp) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -227,12 +240,14 @@ fun TeleFlixNavHost(container: AppContainer) {
                     container = container,
                     onAuthenticated = {
                         navController.navigate(Routes.HOME) {
-                            popUpTo(Routes.AUTH) { inclusive = true }
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
                         }
                     },
                     onEditKeys = {
                         navController.navigate(Routes.SETUP) {
-                            popUpTo(Routes.AUTH) { inclusive = true }
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
                         }
                     },
                 )
@@ -243,7 +258,7 @@ fun TeleFlixNavHost(container: AppContainer) {
                     container = container,
                     onOpenDetail = { titleId -> navController.navigate(Routes.detail(titleId)) },
                     onPlaySource = { sourceId -> navController.navigate(Routes.player(sourceId)) },
-                    onOpenChannels = { navController.navigate(Routes.CHANNELS) },
+                    onOpenChannels = { navigateToTab(Routes.CHANNELS) },
                     onOpenCast = {
                         castMediaRequest = null
                         showCastSheet = true

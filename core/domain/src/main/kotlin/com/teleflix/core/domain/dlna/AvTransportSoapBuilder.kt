@@ -18,7 +18,7 @@ object AvTransportSoapBuilder {
         subtitleUrl: String? = null,
         posterUrl: String? = null,
     ): String {
-        val safeTitle = escapeXml(title.ifBlank { "TeleFlix Video" })
+        val safeTitle = escapeXml(title.ifBlank { "Dearo Streamings Video" })
         val safeUrl = escapeXml(streamUrl)
         val safeMime = escapeXml(mimeType.ifBlank { "video/mp4" })
         val durationAttr = if (durationSec > 0) " duration=\"${formatTime(durationSec)}\"" else ""

@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Web
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -42,6 +45,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +61,7 @@ import com.teleflix.app.cast.CastCoordinator
 import com.teleflix.app.data.local.MediaSourceEntity
 import com.teleflix.app.ui.theme.TeleFlixColors
 import com.teleflix.core.domain.dlna.AvTransportSoapBuilder
+import kotlinx.coroutines.launch
 
 data class CastMediaRequest(
     val source: MediaSourceEntity,
@@ -70,12 +78,18 @@ fun CastPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dlnaDevices by castCoordinator.dlnaDevices.collectAsState()
     val isScanning by castCoordinator.isScanningDlna.collectAsState()
     val castRoutes by castCoordinator.googleCastRoutes.collectAsState()
     val activeCast by castCoordinator.activeCast.collectAsState()
     val browserUrl = castCoordinator.getLocalServerUrl()
+    val wifiIp = castCoordinator.getLocalWifiIp()
+
+    var manualIp by remember { mutableStateOf("") }
+    var isProbingIp by remember { mutableStateOf(false) }
+    var manualIpError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         castCoordinator.scanForDevices()
@@ -203,12 +217,22 @@ fun CastPickerSheet(
                 fontWeight = FontWeight.SemiBold,
             )
 
+            Text(
+                text = if (wifiIp != null) {
+                    "Wi-Fi do celular: $wifiIp"
+                } else {
+                    "Wi-Fi não detectado — conecte o celular ao mesmo Wi-Fi da TV."
+                },
+                color = TeleFlixColors.TextMuted,
+                fontSize = 11.sp,
+            )
+
             if (dlnaDevices.isEmpty()) {
                 Text(
                     text = if (isScanning) {
-                        "Procurando Smart TVs na mesma rede Wi-Fi..."
+                        "Procurando Smart TVs Samsung, LG e DLNA na rede Wi-Fi..."
                     } else {
-                        "Nenhuma TV DLNA encontrada. Verifique se o celular e a TV estão no mesmo Wi-Fi."
+                        "Nenhuma TV DLNA encontrada automaticamente. Você também pode digitar o IP da TV abaixo."
                     },
                     color = TeleFlixColors.TextMuted,
                     fontSize = 13.sp,
@@ -248,6 +272,56 @@ fun CastPickerSheet(
                         }
                     }
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = manualIp,
+                    onValueChange = {
+                        manualIp = it
+                        manualIpError = null
+                    },
+                    placeholder = { Text("IP da TV (ex: 192.168.0.15)", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            isProbingIp = true
+                            manualIpError = null
+                            castCoordinator.addDlnaDeviceByIp(manualIp)
+                                .onSuccess { found ->
+                                    manualIp = ""
+                                    Toast.makeText(context, "TV encontrada: ${found.friendlyName}", Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure { err ->
+                                    manualIpError = err.message
+                                }
+                            isProbingIp = false
+                        }
+                    },
+                    enabled = !isProbingIp && manualIp.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    if (isProbingIp) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White,
+                        )
+                    } else {
+                        Text("Buscar IP", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (manualIpError != null) {
+                Text(manualIpError!!, color = Color(0xFFFF6B6B), fontSize = 12.sp)
             }
 
             HorizontalDivider(color = TeleFlixColors.Divider)
@@ -329,14 +403,14 @@ fun CastPickerSheet(
                                 )
                             }
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("TeleFlix URL", browserUrl))
+                            cm.setPrimaryClip(ClipData.newPlainText("Dearo Streamings URL", browserUrl))
                             Toast.makeText(context, "Endereço copiado!", Toast.LENGTH_SHORT).show()
                         }) {
                             Icon(Icons.Default.ContentCopy, contentDescription = "Copiar", tint = Color.White)
                         }
                     }
                     Text(
-                        text = "No Fire TV Stick, abra o Silk Browser neste endereço (ou instale AirScreen / VLC para ele aparecer acima como DLNA).",
+                        text = "No navegador da TV Samsung (Internet) ou Fire TV Stick (Silk Browser), abra este endereço — ou use DLNA acima.",
                         color = TeleFlixColors.TextSecondary,
                         fontSize = 12.sp,
                     )

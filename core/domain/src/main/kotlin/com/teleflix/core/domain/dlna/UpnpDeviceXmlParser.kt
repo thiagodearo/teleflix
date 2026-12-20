@@ -10,23 +10,32 @@ import javax.xml.parsers.DocumentBuilderFactory
 object UpnpDeviceXmlParser {
 
     const val SERVICE_AV_TRANSPORT = "urn:schemas-upnp-org:service:AVTransport:1"
+    const val SERVICE_AV_TRANSPORT_PREFIX = "urn:schemas-upnp-org:service:AVTransport:"
     const val SERVICE_RENDERING_CONTROL = "urn:schemas-upnp-org:service:RenderingControl:1"
+    const val SERVICE_RENDERING_CONTROL_PREFIX = "urn:schemas-upnp-org:service:RenderingControl:"
 
     fun parse(xml: String, locationUrl: String): DlnaDevice? {
         if (xml.isBlank() || locationUrl.isBlank()) return null
+        val cleaned = xml.trimStart('\uFEFF').trim()
+        if (cleaned.contains("<!DOCTYPE", ignoreCase = true) || cleaned.contains("<!ENTITY", ignoreCase = true)) {
+            return null
+        }
         return try {
             val factory = DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = false
-                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                // Android's Harmony DOM parser does not support Xerces-specific feature flags and throws
+                // ParserConfigurationException if not guarded.
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                runCatching { isExpandEntityReferences = false }
             }
             val builder = factory.newDocumentBuilder()
-            val document = builder.parse(InputSource(StringReader(xml.trimStart('\uFEFF'))))
+            val document = builder.parse(InputSource(StringReader(cleaned)))
             val root = document.documentElement ?: return null
 
             val urlBase = directChildText(root, "URLBase")?.trim().takeUnless { it.isNullOrBlank() }
                 ?: locationUrl
 
-            val deviceElement = findFirstDeviceWithService(root, SERVICE_AV_TRANSPORT) ?: return null
+            val deviceElement = findFirstDeviceWithService(root, SERVICE_AV_TRANSPORT_PREFIX) ?: return null
 
             val udn = directChildText(deviceElement, "UDN")?.trim().orEmpty()
                 .ifBlank { locationUrl }
@@ -35,8 +44,8 @@ object UpnpDeviceXmlParser {
             val manufacturer = directChildText(deviceElement, "manufacturer")?.trim().orEmpty()
             val modelName = directChildText(deviceElement, "modelName")?.trim().orEmpty()
 
-            val avTransportPath = findServiceControlUrl(deviceElement, SERVICE_AV_TRANSPORT) ?: return null
-            val renderingPath = findServiceControlUrl(deviceElement, SERVICE_RENDERING_CONTROL)
+            val avTransportPath = findServiceControlUrl(deviceElement, SERVICE_AV_TRANSPORT_PREFIX) ?: return null
+            val renderingPath = findServiceControlUrl(deviceElement, SERVICE_RENDERING_CONTROL_PREFIX)
 
             val resolvedAvUrl = resolveUrl(urlBase, avTransportPath) ?: return null
             val resolvedRenderingUrl = renderingPath?.let { resolveUrl(urlBase, it) }
@@ -69,24 +78,26 @@ object UpnpDeviceXmlParser {
         }
     }
 
-    private fun findFirstDeviceWithService(root: Element, targetServiceType: String): Element? {
-        val deviceNodes: NodeList = root.getElementsByTagName("device")
-        for (i in 0 until deviceNodes.length) {
-            val elem = deviceNodes.item(i) as? Element ?: continue
-            if (findServiceControlUrl(elem, targetServiceType) != null) {
-                return elem
+    private fun findFirstDeviceWithService(root: Element, targetServicePrefix: String): Element? {
+        val allElements: NodeList = root.getElementsByTagName("*")
+        for (i in 0 until allElements.length) {
+            val elem = allElements.item(i) as? Element ?: continue
+            if (elem.tagName.substringAfter(':').equals("device", ignoreCase = true)) {
+                if (findServiceControlUrl(elem, targetServicePrefix) != null) {
+                    return elem
+                }
             }
         }
         return null
     }
 
-    private fun findServiceControlUrl(deviceElement: Element, serviceType: String): String? {
+    private fun findServiceControlUrl(deviceElement: Element, serviceTypePrefix: String): String? {
         val serviceListNodes = directChildren(deviceElement, "serviceList")
         for (sl in serviceListNodes) {
             val serviceNodes = directChildren(sl, "service")
             for (svc in serviceNodes) {
                 val type = directChildText(svc, "serviceType")?.trim().orEmpty()
-                if (type.equals(serviceType, ignoreCase = true)) {
+                if (type.startsWith(serviceTypePrefix, ignoreCase = true)) {
                     val controlUrl = directChildText(svc, "controlURL")?.trim()
                     if (!controlUrl.isNullOrBlank()) return controlUrl
                 }
@@ -100,7 +111,7 @@ object UpnpDeviceXmlParser {
         val children = parent.childNodes
         for (i in 0 until children.length) {
             val node = children.item(i)
-            if (node is Element && node.tagName.equals(tagName, ignoreCase = true)) {
+            if (node is Element && node.tagName.substringAfter(':').equals(tagName, ignoreCase = true)) {
                 result.add(node)
             }
         }

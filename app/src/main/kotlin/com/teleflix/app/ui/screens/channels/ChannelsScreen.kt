@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,6 +28,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -55,6 +58,14 @@ fun ChannelsScreen(container: AppContainer) {
     val channels by container.channelDao.observeAll().collectAsState(initial = emptyList())
     val syncStatus by container.syncRepository.syncStatus.collectAsState()
     var isRefreshingList by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val enabledCount = remember(channels) { channels.count { it.enabled } }
+    val filteredChannels = remember(channels, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) channels
+        else channels.filter { it.title.contains(q, ignoreCase = true) }
+    }
 
     LaunchedEffect(Unit) {
         if (channels.isEmpty()) {
@@ -160,13 +171,37 @@ fun ChannelsScreen(container: AppContainer) {
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text("Filtrar canais ou grupos...") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "Limpar")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "$enabledCount ativo(s) • ${filteredChannels.size} de ${channels.size} canais/grupos",
+            color = TeleFlixColors.TextMuted,
+            fontSize = 12.sp,
+        )
+        Spacer(Modifier.height(10.dp))
 
         LazyColumn(
             contentPadding = PaddingValues(bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(channels, key = { it.chatId }) { channel ->
+            items(filteredChannels, key = { it.chatId }) { channel ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = TeleFlixColors.Surface),
                     shape = RoundedCornerShape(12.dp),

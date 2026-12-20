@@ -50,7 +50,7 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: teleflix-debug-apk
+          name: dearo-streamings-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
@@ -60,13 +60,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="latest-apk"
-          cp app/build/outputs/apk/debug/app-debug.apk teleflix-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dearo-streamings-debug.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" teleflix-debug.apk --clobber
-            gh release edit "$TAG" --notes "APK debug atualizado automaticamente pelo GitHub Actions (commit ${GITHUB_SHA::7}). Baixe o arquivo teleflix-debug.apk e instale no Android."
+            gh release upload "$TAG" dearo-streamings-debug.apk --clobber
+            gh release edit "$TAG" \
+              --title "Dearo Streamings Debug APK (Mais recente)" \
+              --notes "APK debug atualizado automaticamente pelo GitHub Actions (commit ${GITHUB_SHA::7}). Baixe o arquivo dearo-streamings-debug.apk e instale no Android."
           else
-            gh release create "$TAG" teleflix-debug.apk \
-              --title "TeleFlix Debug APK (Mais recente)" \
-              --notes "APK debug gerado automaticamente pelo GitHub Actions (commit ${GITHUB_SHA::7}). Baixe o arquivo teleflix-debug.apk e instale no Android." \
+            gh release create "$TAG" dearo-streamings-debug.apk \
+              --title "Dearo Streamings Debug APK (Mais recente)" \
+              --notes "APK debug gerado automaticamente pelo GitHub Actions (commit ${GITHUB_SHA::7}). Baixe o arquivo dearo-streamings-debug.apk e instale no Android." \
               --latest
           fi

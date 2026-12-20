@@ -204,11 +204,11 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "TELEFLIX",
+                    text = "DEARO STREAMINGS",
                     color = TeleFlixColors.PrimaryRed,
-                    fontSize = 24.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 2.sp,
+                    letterSpacing = 1.5.sp,
                 )
                 IconButton(onClick = onOpenCast) {
                     Icon(Icons.Default.Cast, contentDescription = "Transmitir", tint = Color.White)

@@ -215,7 +215,7 @@ class LocalStreamingServer(
     private fun serveBrowserPlayerPage(): Response {
         val stream = lastActiveStream
         val videoUrl = stream?.let { "/stream/${it.sourceId}/${URLEncoder.encode(it.fileName, "UTF-8").replace("+", "%20")}" }
-        val title = stream?.title ?: "TeleFlix TV Player"
+        val title = stream?.title ?: "Dearo Streamings TV Player"
         val subTag = lastActiveSubtitleId?.let { subId ->
             val sub = registeredSubtitles[subId]
             val ext = if (sub?.mimeType == "text/vtt") "vtt" else "srt"
@@ -229,7 +229,7 @@ class LocalStreamingServer(
             <head>
               <meta charset="utf-8">
               <meta name="viewport" content="width=device-width,initial-scale=1">
-              <title>$title - TeleFlix</title>
+              <title>$title - Dearo Streamings</title>
               <style>
                 body { margin:0; background:#0b0b0f; color:#fff; font-family:sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; }
                 h2 { font-size:1.3rem; margin:16px; text-align:center; }
@@ -238,7 +238,7 @@ class LocalStreamingServer(
               </style>
             </head>
             <body>
-              <div class="brand">TELEFLIX</div>
+              <div class="brand">DEARO STREAMINGS</div>
               <h2>$title</h2>
               <video controls autoplay playsinline src="$videoUrl">$subTag</video>
             </body>
@@ -250,7 +250,7 @@ class LocalStreamingServer(
             <html lang="pt-BR">
             <head>
               <meta charset="utf-8">
-              <title>TeleFlix TV Player</title>
+              <title>Dearo Streamings TV Player</title>
               <style>
                 body { margin:0; background:#0b0b0f; color:#fff; font-family:sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; text-align:center; padding:24px; }
                 .brand { color:#e50914; font-size:2rem; font-weight:800; letter-spacing:3px; }
@@ -258,7 +258,7 @@ class LocalStreamingServer(
               </style>
             </head>
             <body>
-              <div class="brand">TELEFLIX</div>
+              <div class="brand">DEARO STREAMINGS</div>
               <p>Escolha um filme ou episódio no celular e toque em <strong>Transmitir</strong> para reproduzir aqui na TV ou Fire TV Stick.</p>
             </body>
             </html>

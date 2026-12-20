@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.teleflix.app.data.local.MediaSourceEntity
 import com.teleflix.app.streaming.LocalStreamingServer
+import com.teleflix.app.streaming.NetworkUtils
 import com.teleflix.app.streaming.StreamingForegroundService
 import com.teleflix.core.domain.dlna.DlnaDevice
 import kotlinx.coroutines.CoroutineScope
@@ -54,9 +55,15 @@ class CastCoordinator(
         googleCastManager.initializeIfSupported()
     }
 
+    fun getLocalWifiIp(): String? = NetworkUtils.getLocalWifiIpAddress()
+
     fun getLocalServerUrl(): String {
         ensureServerStarted()
         return localServer.getServerBaseUrl()
+    }
+
+    suspend fun addDlnaDeviceByIp(ip: String): Result<DlnaDevice> {
+        return dlnaManager.addDeviceByIp(ip)
     }
 
     fun registerExternalSubtitle(uri: Uri): String? {

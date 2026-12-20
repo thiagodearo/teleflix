@@ -67,11 +67,11 @@ fun SetupScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "TELEFLIX",
+            text = "DEARO STREAMINGS",
             color = TeleFlixColors.PrimaryRed,
-            fontSize = 32.sp,
+            fontSize = 26.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = 3.sp,
+            letterSpacing = 2.sp,
         )
         Text(
             text = "Configuração inicial gratuita",
@@ -80,7 +80,7 @@ fun SetupScreen(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "O TeleFlix roda 100% no seu celular, sem servidores externos. " +
+            text = "O Dearo Streamings roda 100% no seu celular, sem servidores externos. " +
                 "Informe suas próprias chaves gratuitas do Telegram (obrigatório) e do TMDB (opcional, para capas e sinopses HD).",
             color = TeleFlixColors.TextSecondary,
             fontSize = 14.sp,
@@ -174,7 +174,7 @@ fun SetupScreen(
                 OutlinedTextField(
                     value = tmdbKeyText,
                     onValueChange = { tmdbKeyText = it.trim() },
-                    label = { Text("TMDB API Key (v3)") },
+                    label = { Text("TMDB API Key (v3) ou Token (v4)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

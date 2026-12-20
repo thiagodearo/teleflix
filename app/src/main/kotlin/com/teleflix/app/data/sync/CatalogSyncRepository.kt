@@ -220,6 +220,8 @@ class CatalogSyncRepository(
                 )
             }
 
+            catalogDao.pruneOrphanTitles()
+
             _syncStatus.value = SyncStatus(
                 isSyncing = false,
                 processedChannels = enabledChannels.size,

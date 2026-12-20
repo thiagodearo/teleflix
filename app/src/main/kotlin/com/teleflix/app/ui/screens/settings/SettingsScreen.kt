@@ -112,7 +112,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = tmdbKeyText,
                     onValueChange = { tmdbKeyText = it.trim() },
-                    label = { Text("TMDB API Key (v3)") },
+                    label = { Text("TMDB API Key (v3) ou Token (v4)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

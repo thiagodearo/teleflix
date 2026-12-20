@@ -7,6 +7,8 @@ object SsdpProtocol {
 
     const val ST_MEDIA_RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
     const val ST_AV_TRANSPORT = "urn:schemas-upnp-org:service:AVTransport:1"
+    const val ST_ROOT_DEVICE = "upnp:rootdevice"
+    const val ST_ALL = "ssdp:all"
 
     fun buildMSearchRequest(
         searchTarget: String = ST_MEDIA_RENDERER,
@@ -18,7 +20,7 @@ object SsdpProtocol {
             append("MAN: \"ssdp:discover\"\r\n")
             append("MX: $mxSeconds\r\n")
             append("ST: $searchTarget\r\n")
-            append("USER-AGENT: Android/14 UPnP/1.1 TeleFlix/1.0\r\n")
+            append("USER-AGENT: Android/14 UPnP/1.1 DearoStreamings/1.0\r\n")
             append("\r\n")
         }
     }
@@ -49,7 +51,7 @@ object SsdpProtocol {
         return SsdpDiscoveryResult(
             locationUrl = location,
             usn = headers["usn"].orEmpty(),
-            searchTarget = headers["st"].orEmpty(),
+            searchTarget = headers["st"] ?: headers["nt"].orEmpty(),
             server = headers["server"].orEmpty(),
         )
     }

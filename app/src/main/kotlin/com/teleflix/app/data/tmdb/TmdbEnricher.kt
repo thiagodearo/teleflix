@@ -82,9 +82,10 @@ class TmdbEnricher(okHttpClient: OkHttpClient) {
         language: String = "pt-BR",
     ): EnrichedEpisodeMetadata? {
         if (apiKey.isBlank()) return null
+        val (bearer, v3Key) = resolveAuth(apiKey)
         val key = "$tmdbTvId|$seasonNumber|$language"
         val seasonMap = seasonCache[key] ?: try {
-            val response = api.getTvSeason(tmdbTvId, seasonNumber, apiKey, language)
+            val response = api.getTvSeason(tmdbTvId, seasonNumber, bearer, v3Key, language)
             response.episodes.associate { ep ->
                 ep.episodeNumber to EnrichedEpisodeMetadata(
                     episodeName = ep.name?.takeIf { it.isNotBlank() },
@@ -104,12 +105,13 @@ class TmdbEnricher(okHttpClient: OkHttpClient) {
         apiKey: String,
         language: String,
     ): EnrichedTitleMetadata? {
-        val search = api.searchMovie(apiKey, query, language, year)
+        val (bearer, v3Key) = resolveAuth(apiKey)
+        val search = api.searchMovie(bearer, v3Key, query, language, year)
         val first = (search.results.firstOrNull()
-            ?: if (year != null) api.searchMovie(apiKey, query, language, null).results.firstOrNull() else null)
+            ?: if (year != null) api.searchMovie(bearer, v3Key, query, language, null).results.firstOrNull() else null)
             ?: return null
 
-        val details = api.getMovieDetails(first.id, apiKey, language)
+        val details = api.getMovieDetails(first.id, bearer, v3Key, language)
         val releaseYear = details.releaseDate?.take(4)?.toIntOrNull()
         return EnrichedTitleMetadata(
             tmdbId = details.id,
@@ -130,12 +132,13 @@ class TmdbEnricher(okHttpClient: OkHttpClient) {
         apiKey: String,
         language: String,
     ): EnrichedTitleMetadata? {
-        val search = api.searchTv(apiKey, query, language, year)
+        val (bearer, v3Key) = resolveAuth(apiKey)
+        val search = api.searchTv(bearer, v3Key, query, language, year)
         val first = (search.results.firstOrNull()
-            ?: if (year != null) api.searchTv(apiKey, query, language, null).results.firstOrNull() else null)
+            ?: if (year != null) api.searchTv(bearer, v3Key, query, language, null).results.firstOrNull() else null)
             ?: return null
 
-        val details = api.getTvDetails(first.id, apiKey, language)
+        val details = api.getTvDetails(first.id, bearer, v3Key, language)
         val firstYear = details.firstAirDate?.take(4)?.toIntOrNull()
         return EnrichedTitleMetadata(
             tmdbId = details.id,
@@ -148,6 +151,21 @@ class TmdbEnricher(okHttpClient: OkHttpClient) {
             posterUrl = details.posterPath?.let { "$IMAGE_POSTER_BASE$it" },
             backdropUrl = details.backdropPath?.let { "$IMAGE_BACKDROP_BASE$it" },
         )
+    }
+
+    /**
+     * Supports both TMDB v3 API Key (32-char hex) and v4 Read Access Token (JWT starting with "eyJ").
+     */
+    private fun resolveAuth(rawCredential: String): Pair<String?, String?> {
+        val trimmed = rawCredential.trim()
+        val withoutBearer = trimmed.removePrefix("Bearer ").removePrefix("bearer ").trim()
+        val isV4Token = trimmed.startsWith("Bearer ", ignoreCase = true) ||
+            (withoutBearer.startsWith("eyJ") && withoutBearer.contains("."))
+        return if (isV4Token) {
+            "Bearer $withoutBearer" to null
+        } else {
+            null to withoutBearer
+        }
     }
 
     companion object {
