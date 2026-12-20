@@ -62,6 +62,7 @@ import com.teleflix.app.ui.screens.cast.CastPickerSheet
 import com.teleflix.app.ui.screens.channels.ChannelsScreen
 import com.teleflix.app.ui.screens.detail.DetailScreen
 import com.teleflix.app.ui.screens.home.HomeScreen
+import com.teleflix.app.ui.screens.player.LivePlayerScreen
 import com.teleflix.app.ui.screens.player.PlayerScreen
 import com.teleflix.app.ui.screens.reader.PdfReaderScreen
 import com.teleflix.app.ui.screens.search.SearchScreen
@@ -81,10 +82,12 @@ private object Routes {
     const val SETTINGS = "settings"
     const val DETAIL = "detail/{titleId}"
     const val PLAYER = "player/{sourceId}"
+    const val LIVE_PLAYER = "live_player/{channelId}"
     const val READER = "reader/{sourceId}"
 
     fun detail(titleId: String): String = "detail/${URLEncoder.encode(titleId, "UTF-8")}"
     fun player(sourceId: String): String = "player/${URLEncoder.encode(sourceId, "UTF-8")}"
+    fun livePlayer(channelId: String): String = "live_player/${URLEncoder.encode(channelId, "UTF-8")}"
     fun reader(sourceId: String): String = "reader/${URLEncoder.encode(sourceId, "UTF-8")}"
 }
 
@@ -271,6 +274,7 @@ fun TeleFlixNavHost(container: AppContainer) {
                     onOpenDetail = { titleId -> navController.navigate(Routes.detail(titleId)) },
                     onPlaySource = { sourceId -> navController.navigate(Routes.player(sourceId)) },
                     onOpenDocument = { sourceId -> navController.navigate(Routes.reader(sourceId)) },
+                    onPlayLiveChannel = { channelId -> navController.navigate(Routes.livePlayer(channelId)) },
                     onOpenChannels = { navigateToTab(Routes.CHANNELS) },
                     onOpenCast = {
                         castMediaRequest = null
@@ -313,6 +317,23 @@ fun TeleFlixNavHost(container: AppContainer) {
                     onBack = { navController.popBackStack() },
                     onPlaySource = { sourceId -> navController.navigate(Routes.player(sourceId)) },
                     onOpenDocument = { sourceId -> navController.navigate(Routes.reader(sourceId)) },
+                    onCastRequest = { req ->
+                        castMediaRequest = req
+                        showCastSheet = true
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.LIVE_PLAYER,
+                arguments = listOf(navArgument("channelId") { type = NavType.StringType }),
+            ) { entry ->
+                val encoded = entry.arguments?.getString("channelId").orEmpty()
+                val channelId = URLDecoder.decode(encoded, "UTF-8")
+                LivePlayerScreen(
+                    container = container,
+                    channelId = channelId,
+                    onBack = { navController.popBackStack() },
                     onCastRequest = { req ->
                         castMediaRequest = req
                         showCastSheet = true

@@ -67,6 +67,12 @@ class LocalStreamingServer(
     private var lastActiveStream: RegisteredStream? = null
 
     @Volatile
+    private var lastExternalStreamUrl: String? = null
+
+    @Volatile
+    private var lastExternalTitle: String? = null
+
+    @Volatile
     private var lastActiveSubtitleId: String? = null
 
     @Volatile
@@ -95,9 +101,20 @@ class LocalStreamingServer(
         )
         registeredStreams[source.id] = stream
         lastActiveStream = stream
+        lastExternalStreamUrl = null
+        lastExternalTitle = null
         browserPlaying = true
         browserRevision++
         return buildStreamUrl(stream)
+    }
+
+    fun registerExternalStream(streamUrl: String, displayTitle: String) {
+        lastActiveStream = null
+        lastExternalStreamUrl = streamUrl
+        lastExternalTitle = displayTitle
+        lastActiveSubtitleId = null
+        browserPlaying = true
+        browserRevision++
     }
 
     fun setBrowserPlaying(playing: Boolean) {
@@ -111,6 +128,8 @@ class LocalStreamingServer(
 
     fun clearBrowserStream() {
         lastActiveStream = null
+        lastExternalStreamUrl = null
+        lastExternalTitle = null
         browserPlaying = false
         browserRevision++
     }
@@ -245,16 +264,21 @@ class LocalStreamingServer(
     private fun serveBrowserStateJson(): Response {
         val stream = lastActiveStream
         val videoUrl = stream?.let { "/stream/${it.sourceId}/${URLEncoder.encode(it.fileName, "UTF-8").replace("+", "%20")}" }
-        val subtitleUrl = lastActiveSubtitleId?.let { subId ->
-            val sub = registeredSubtitles[subId]
-            val ext = if (sub?.mimeType == "text/vtt") "vtt" else "srt"
-            "/subtitle/$subId.$ext"
+            ?: lastExternalStreamUrl
+        val subtitleUrl = if (stream != null) {
+            lastActiveSubtitleId?.let { subId ->
+                val sub = registeredSubtitles[subId]
+                val ext = if (sub?.mimeType == "text/vtt") "vtt" else "srt"
+                "/subtitle/$subId.$ext"
+            }
+        } else {
+            null
         }
-        val titleEscaped = (stream?.title ?: "")
+        val titleEscaped = (stream?.title ?: lastExternalTitle ?: "")
             .replace("\\", "\\\\")
             .replace("\"", "\\\"")
             .replace("\n", " ")
-        val videoJson = videoUrl?.let { "\"$it\"" } ?: "null"
+        val videoJson = videoUrl?.let { "\"${it.replace("\\", "\\\\").replace("\"", "\\\"")}\"" } ?: "null"
         val subJson = subtitleUrl?.let { "\"$it\"" } ?: "null"
         val json = """{"revision":$browserRevision,"title":"$titleEscaped","videoUrl":$videoJson,"subtitleUrl":$subJson,"playing":$browserPlaying,"seekNonce":$browserSeekNonce,"seekSec":$browserSeekTargetSec}"""
         val resp = newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json)

@@ -64,7 +64,9 @@ import com.teleflix.core.domain.dlna.AvTransportSoapBuilder
 import kotlinx.coroutines.launch
 
 data class CastMediaRequest(
-    val source: MediaSourceEntity,
+    val source: MediaSourceEntity? = null,
+    val directStreamUrl: String? = null,
+    val directMimeType: String = "application/x-mpegURL",
     val displayTitle: String,
     val posterUrl: String?,
     val startPositionMs: Long = 0L,
@@ -244,7 +246,7 @@ fun CastPickerSheet(
                             .fillMaxWidth()
                             .background(TeleFlixColors.SurfaceElevated, RoundedCornerShape(10.dp))
                             .clickable {
-                                if (mediaRequest != null) {
+                                if (mediaRequest?.source != null) {
                                     castCoordinator.castToDlna(
                                         device = device,
                                         source = mediaRequest.source,
@@ -253,8 +255,17 @@ fun CastPickerSheet(
                                         startPositionSec = mediaRequest.startPositionMs / 1000L,
                                     )
                                     Toast.makeText(context, "Enviando para ${device.friendlyName}...", Toast.LENGTH_SHORT).show()
+                                } else if (!mediaRequest?.directStreamUrl.isNullOrBlank()) {
+                                    castCoordinator.castDirectUrlToDlna(
+                                        device = device,
+                                        streamUrl = mediaRequest!!.directStreamUrl!!,
+                                        displayTitle = mediaRequest.displayTitle,
+                                        mimeType = mediaRequest.directMimeType,
+                                        posterUrl = mediaRequest.posterUrl,
+                                    )
+                                    Toast.makeText(context, "Enviando canal ao vivo para ${device.friendlyName}...", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, "Abra um filme ou episódio para transmitir.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Abra um filme, episódio ou canal ao vivo para transmitir.", Toast.LENGTH_SHORT).show()
                                 }
                             }
                             .padding(14.dp),
@@ -346,7 +357,7 @@ fun CastPickerSheet(
                             .fillMaxWidth()
                             .background(TeleFlixColors.SurfaceElevated, RoundedCornerShape(10.dp))
                             .clickable {
-                                if (mediaRequest != null) {
+                                if (mediaRequest?.source != null) {
                                     castCoordinator.castToGoogleCast(
                                         route = route,
                                         source = mediaRequest.source,
@@ -354,8 +365,16 @@ fun CastPickerSheet(
                                         posterUrl = mediaRequest.posterUrl,
                                         startPositionMs = mediaRequest.startPositionMs,
                                     )
+                                } else if (!mediaRequest?.directStreamUrl.isNullOrBlank()) {
+                                    castCoordinator.castDirectUrlToGoogleCast(
+                                        route = route,
+                                        streamUrl = mediaRequest!!.directStreamUrl!!,
+                                        displayTitle = mediaRequest.displayTitle,
+                                        mimeType = mediaRequest.directMimeType,
+                                        posterUrl = mediaRequest.posterUrl,
+                                    )
                                 } else {
-                                    Toast.makeText(context, "Abra um filme ou episódio para transmitir.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Abra um filme, episódio ou canal ao vivo para transmitir.", Toast.LENGTH_SHORT).show()
                                 }
                             }
                             .padding(14.dp),
@@ -395,12 +414,17 @@ fun CastPickerSheet(
                             Text(browserUrl, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                         IconButton(onClick = {
-                            if (mediaRequest != null) {
+                            if (mediaRequest?.source != null) {
                                 castCoordinator.castToWebReceiver(
                                     source = mediaRequest.source,
                                     displayTitle = mediaRequest.displayTitle,
                                     posterUrl = mediaRequest.posterUrl,
                                     startPositionSec = mediaRequest.startPositionMs / 1000L,
+                                )
+                            } else if (!mediaRequest?.directStreamUrl.isNullOrBlank()) {
+                                castCoordinator.castDirectUrlToWebReceiver(
+                                    streamUrl = mediaRequest!!.directStreamUrl!!,
+                                    displayTitle = mediaRequest.displayTitle,
                                 )
                             }
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -413,12 +437,19 @@ fun CastPickerSheet(
                     if (mediaRequest != null) {
                         Button(
                             onClick = {
-                                castCoordinator.castToWebReceiver(
-                                    source = mediaRequest.source,
-                                    displayTitle = mediaRequest.displayTitle,
-                                    posterUrl = mediaRequest.posterUrl,
-                                    startPositionSec = mediaRequest.startPositionMs / 1000L,
-                                )
+                                if (mediaRequest.source != null) {
+                                    castCoordinator.castToWebReceiver(
+                                        source = mediaRequest.source,
+                                        displayTitle = mediaRequest.displayTitle,
+                                        posterUrl = mediaRequest.posterUrl,
+                                        startPositionSec = mediaRequest.startPositionMs / 1000L,
+                                    )
+                                } else if (!mediaRequest.directStreamUrl.isNullOrBlank()) {
+                                    castCoordinator.castDirectUrlToWebReceiver(
+                                        streamUrl = mediaRequest.directStreamUrl,
+                                        displayTitle = mediaRequest.displayTitle,
+                                    )
+                                }
                                 Toast.makeText(
                                     context,
                                     "Enviado! Abra $browserUrl no Silk Browser do Fire TV Stick.",

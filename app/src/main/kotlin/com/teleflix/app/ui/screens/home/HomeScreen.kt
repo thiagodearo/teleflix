@@ -27,26 +27,39 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,14 +80,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.teleflix.app.AppContainer
+import com.teleflix.app.data.livetv.LiveTvRepository
 import com.teleflix.app.data.local.CatalogTitleEntity
 import com.teleflix.app.data.local.ContinueWatchingItem
 import com.teleflix.app.ui.theme.TeleFlixColors
+import com.teleflix.core.domain.parser.LiveTvChannel
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class HomeSectionMode(val label: String, val icon: ImageVector) {
     STREAMING("Filmes & Séries", Icons.Default.Movie),
+    LIVE_TV("TV ao Vivo", Icons.Default.LiveTv),
     COURSES("Cursos", Icons.Default.School),
     LIBRARY("Biblioteca", Icons.Default.MenuBook),
 }
@@ -100,6 +116,7 @@ fun HomeScreen(
     onOpenDetail: (String) -> Unit,
     onPlaySource: (String) -> Unit,
     onOpenDocument: (String) -> Unit,
+    onPlayLiveChannel: (String) -> Unit,
     onOpenChannels: () -> Unit,
     onOpenCast: () -> Unit,
 ) {
@@ -109,10 +126,47 @@ fun HomeScreen(
     val continueWatching by container.catalogDao.observeContinueWatching().collectAsState(initial = emptyList())
     val continueReading by container.catalogDao.observeContinueReading().collectAsState(initial = emptyList())
     val updateState by container.updateManager.state.collectAsState()
+    val liveTvState by container.liveTvRepository.state.collectAsState()
+    val settingsState by container.settingsRepository.settingsFlow.collectAsState(initial = null)
 
     var selectedMode by remember { mutableStateOf(HomeSectionMode.STREAMING) }
     var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
     var selectedLibraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var liveSearchQuery by remember { mutableStateOf("") }
+    var selectedLiveGroup by remember { mutableStateOf("Todos") }
+    var showM3uManagerDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedMode) {
+        if (selectedMode == HomeSectionMode.LIVE_TV) {
+            container.liveTvRepository.loadChannels(forceRefresh = false)
+        }
+    }
+
+    val favoriteLiveUrls = settingsState?.favoriteLiveUrls.orEmpty()
+    val liveGroups = remember(liveTvState.channels) {
+        val groups = liveTvState.channels
+            .groupingBy { it.group }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(12)
+        listOf("Todos", "Favoritos") + groups
+    }
+    val filteredLiveChannels = remember(liveTvState.channels, liveSearchQuery, selectedLiveGroup, favoriteLiveUrls) {
+        val q = liveSearchQuery.trim()
+        liveTvState.channels.filter { ch ->
+            val matchesGroup = when (selectedLiveGroup) {
+                "Todos" -> true
+                "Favoritos" -> ch.streamUrl in favoriteLiveUrls
+                else -> ch.group == selectedLiveGroup
+            }
+            val matchesQuery = q.isEmpty() ||
+                ch.name.contains(q, ignoreCase = true) ||
+                ch.group.contains(q, ignoreCase = true)
+            matchesGroup && matchesQuery
+        }.sortedByDescending { it.streamUrl in favoriteLiveUrls }
+    }
 
     val openContactTelegram: () -> Unit = {
         runCatching {
@@ -261,6 +315,134 @@ fun HomeScreen(
                         item(key = "contact_footer") {
                             ContactFooter(onClick = openContactTelegram)
                         }
+                    }
+                }
+            }
+
+            HomeSectionMode.LIVE_TV -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 188.dp, bottom = 100.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item(key = "live_controls") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = liveSearchQuery,
+                                    onValueChange = { liveSearchQuery = it },
+                                    placeholder = { Text("Buscar canal ao vivo...", fontSize = 13.sp) },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    trailingIcon = {
+                                        if (liveSearchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { liveSearchQuery = "" }) {
+                                                Icon(Icons.Default.Close, contentDescription = "Limpar")
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { showM3uManagerDialog = true },
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(TeleFlixColors.Surface),
+                                ) {
+                                    Icon(Icons.Default.PlaylistAdd, contentDescription = "Listas M3U", tint = Color.White)
+                                }
+                                IconButton(
+                                    enabled = !liveTvState.isLoading,
+                                    onClick = {
+                                        scope.launch { container.liveTvRepository.loadChannels(forceRefresh = true) }
+                                    },
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(TeleFlixColors.Surface),
+                                ) {
+                                    if (liveTvState.isLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = TeleFlixColors.PrimaryRed,
+                                        )
+                                    } else {
+                                        Icon(Icons.Default.Refresh, contentDescription = "Recarregar lista", tint = Color.White)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "${filteredLiveChannels.size} canais abertos • Toque para assistir ou transmitir pra TV",
+                                color = TeleFlixColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+
+                    if (liveTvState.isLoading && liveTvState.channels.isEmpty()) {
+                        item(key = "live_loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(48.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    CircularProgressIndicator(color = TeleFlixColors.PrimaryRed)
+                                    Text("Carregando canais abertos do Brasil...", color = TeleFlixColors.TextSecondary, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    } else if (!liveTvState.errorMessage.isNullOrBlank() && liveTvState.channels.isEmpty()) {
+                        item(key = "live_error") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(liveTvState.errorMessage!!, color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                                Button(
+                                    onClick = { scope.launch { container.liveTvRepository.loadChannels(forceRefresh = true) } },
+                                    colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                                ) {
+                                    Text("Tentar novamente")
+                                }
+                            }
+                        }
+                    } else {
+                        items(filteredLiveChannels, key = { it.streamUrl }) { ch ->
+                            LiveChannelCard(
+                                channel = ch,
+                                isFavorite = ch.streamUrl in favoriteLiveUrls,
+                                onClick = {
+                                    container.liveTvRepository.selectChannelForPlayback(ch)
+                                    onPlayLiveChannel(ch.id)
+                                },
+                                onToggleFavorite = {
+                                    scope.launch { container.settingsRepository.toggleFavoriteLiveUrl(ch.streamUrl) }
+                                },
+                            )
+                        }
+                    }
+
+                    item(key = "contact_footer_live") {
+                        Spacer(Modifier.height(8.dp))
+                        ContactFooter(onClick = openContactTelegram)
                     }
                 }
             }
@@ -443,6 +625,7 @@ fun HomeScreen(
                 items(HomeSectionMode.entries) { mode ->
                     val count = when (mode) {
                         HomeSectionMode.STREAMING -> streamingTitles.size
+                        HomeSectionMode.LIVE_TV -> liveTvState.channels.size
                         HomeSectionMode.COURSES -> courseTitles.size
                         HomeSectionMode.LIBRARY -> bookTitles.size
                     }
@@ -487,6 +670,22 @@ fun HomeScreen(
                         )
                     }
                 }
+            } else if (selectedMode == HomeSectionMode.LIVE_TV && liveTvState.channels.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(liveGroups) { group ->
+                        FilterChip(
+                            selected = selectedLiveGroup == group,
+                            onClick = { selectedLiveGroup = group },
+                            label = { Text(group, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color.White,
+                                selectedLabelColor = Color.Black,
+                                containerColor = Color(0x6614141B),
+                                labelColor = Color.White,
+                            ),
+                        )
+                    }
+                }
             } else if (selectedMode == HomeSectionMode.LIBRARY && bookTitles.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(LibraryFilter.entries) { filter ->
@@ -505,7 +704,191 @@ fun HomeScreen(
                 }
             }
         }
+
+        if (showM3uManagerDialog && settingsState != null) {
+            M3uManagerDialog(
+                currentPreset = settingsState!!.liveTvPreset,
+                customUrls = settingsState!!.customM3uUrls,
+                onSelectPreset = { preset ->
+                    scope.launch {
+                        container.settingsRepository.setLiveTvPreset(preset)
+                        container.liveTvRepository.loadChannels(forceRefresh = true)
+                    }
+                },
+                onAddCustomUrl = { url ->
+                    scope.launch {
+                        container.settingsRepository.addCustomM3uUrl(url)
+                        container.liveTvRepository.loadChannels(forceRefresh = true)
+                    }
+                },
+                onRemoveCustomUrl = { url ->
+                    scope.launch {
+                        container.settingsRepository.removeCustomM3uUrl(url)
+                        container.liveTvRepository.loadChannels(forceRefresh = true)
+                    }
+                },
+                onDismiss = { showM3uManagerDialog = false },
+            )
+        }
     }
+}
+
+@Composable
+private fun LiveChannelCard(
+    channel: LiveTvChannel,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = TeleFlixColors.Surface),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(TeleFlixColors.SurfaceElevated),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!channel.logoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = channel.logoUrl,
+                        contentDescription = channel.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp),
+                    )
+                } else {
+                    Icon(
+                        Icons.Default.Tv,
+                        contentDescription = null,
+                        tint = TeleFlixColors.PrimaryRed,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = channel.name,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "● AO VIVO • ${channel.group}",
+                    color = TeleFlixColors.TextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onToggleFavorite) {
+                Icon(
+                    if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                    contentDescription = "Favoritar canal",
+                    tint = if (isFavorite) TeleFlixColors.RatingGold else TeleFlixColors.TextMuted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun M3uManagerDialog(
+    currentPreset: String,
+    customUrls: List<String>,
+    onSelectPreset: (String) -> Unit,
+    onAddCustomUrl: (String) -> Unit,
+    onRemoveCustomUrl: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var newUrl by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = TeleFlixColors.Surface,
+        title = { Text("Listas M3U (TV ao Vivo)", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Fonte padrão de TV aberta do Brasil:", color = TeleFlixColors.TextSecondary, fontSize = 12.sp)
+                listOf(
+                    LiveTvRepository.PRESET_BR_ALL to "Brasil Completo (iptv-com + iptv-org)",
+                    LiveTvRepository.PRESET_IPTV_COM to "Só iptv-com (Brasil)",
+                    LiveTvRepository.PRESET_IPTV_ORG to "Só iptv-org (Brasil)",
+                    LiveTvRepository.PRESET_CUSTOM_ONLY to "Só minhas listas M3U",
+                ).forEach { (key, label) ->
+                    FilterChip(
+                        selected = currentPreset == key,
+                        onClick = { onSelectPreset(key) },
+                        label = { Text(label, fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                OutlinedTextField(
+                    value = newUrl,
+                    onValueChange = { newUrl = it.trim() },
+                    label = { Text("Adicionar URL .m3u própria") },
+                    placeholder = { Text("https://.../lista.m3u", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        if (newUrl.startsWith("http://", ignoreCase = true) || newUrl.startsWith("https://", ignoreCase = true)) {
+                            onAddCustomUrl(newUrl)
+                            newUrl = ""
+                        }
+                    },
+                    enabled = newUrl.startsWith("http://", ignoreCase = true) || newUrl.startsWith("https://", ignoreCase = true),
+                    colors = ButtonDefaults.buttonColors(containerColor = TeleFlixColors.PrimaryRed),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Adicionar lista M3U", fontWeight = FontWeight.Bold)
+                }
+                if (customUrls.isNotEmpty()) {
+                    Text("Suas listas salvas:", color = TeleFlixColors.TextSecondary, fontSize = 12.sp)
+                    customUrls.forEach { url ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = url,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { onRemoveCustomUrl(url) }) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Remover", tint = Color(0xFFFF6B6B), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Fechar", color = Color.White)
+            }
+        },
+    )
 }
 
 @Composable

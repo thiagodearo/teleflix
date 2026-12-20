@@ -26,6 +26,9 @@ data class UserSettings(
     val autoCheckUpdates: Boolean,
     val minMovieDurationMinutes: Int,
     val geminiApiKey: String,
+    val liveTvPreset: String,
+    val customM3uUrls: List<String>,
+    val favoriteLiveUrls: Set<String>,
 ) {
     val hasTelegramCredentials: Boolean
         get() = telegramApiId > 0 && telegramApiHash.isNotBlank()
@@ -51,6 +54,9 @@ class UserSettingsRepository(private val context: Context) {
         val LAST_NOTIFIED_UPDATE_KEY = stringPreferencesKey("last_notified_update_key")
         val MIN_MOVIE_DURATION_MINUTES = intPreferencesKey("min_movie_duration_minutes")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val LIVE_TV_PRESET = stringPreferencesKey("live_tv_preset")
+        val CUSTOM_M3U_URLS = stringPreferencesKey("custom_m3u_urls")
+        val FAVORITE_LIVE_URLS = stringPreferencesKey("favorite_live_urls")
     }
 
     val settingsFlow: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
@@ -64,6 +70,18 @@ class UserSettingsRepository(private val context: Context) {
         val autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true
         val minMovieDurationMinutes = prefs[Keys.MIN_MOVIE_DURATION_MINUTES] ?: 10
         val geminiApiKey = prefs[Keys.GEMINI_API_KEY].orEmpty()
+        val liveTvPreset = prefs[Keys.LIVE_TV_PRESET] ?: "BR_ALL"
+        val customM3uUrls = prefs[Keys.CUSTOM_M3U_URLS].orEmpty()
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+            .distinct()
+            .toList()
+        val favoriteLiveUrls = prefs[Keys.FAVORITE_LIVE_URLS].orEmpty()
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toSet()
 
         UserSettings(
             telegramApiId = apiId,
@@ -76,6 +94,9 @@ class UserSettingsRepository(private val context: Context) {
             autoCheckUpdates = autoCheckUpdates,
             minMovieDurationMinutes = minMovieDurationMinutes,
             geminiApiKey = geminiApiKey,
+            liveTvPreset = liveTvPreset,
+            customM3uUrls = customM3uUrls,
+            favoriteLiveUrls = favoriteLiveUrls,
         )
     }
 
@@ -140,6 +161,55 @@ class UserSettingsRepository(private val context: Context) {
     suspend fun setGeminiApiKey(apiKey: String) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.GEMINI_API_KEY] = apiKey.trim()
+        }
+    }
+
+    suspend fun setLiveTvPreset(preset: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.LIVE_TV_PRESET] = preset
+        }
+    }
+
+    suspend fun addCustomM3uUrl(url: String) {
+        val cleaned = url.trim()
+        if (!cleaned.startsWith("http://", ignoreCase = true) && !cleaned.startsWith("https://", ignoreCase = true)) {
+            return
+        }
+        context.settingsDataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_M3U_URLS].orEmpty()
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toMutableList()
+            if (cleaned !in current) {
+                current.add(cleaned)
+                prefs[Keys.CUSTOM_M3U_URLS] = current.joinToString("\n")
+            }
+        }
+    }
+
+    suspend fun removeCustomM3uUrl(url: String) {
+        context.settingsDataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_M3U_URLS].orEmpty()
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() && it != url }
+                .toList()
+            prefs[Keys.CUSTOM_M3U_URLS] = current.joinToString("\n")
+        }
+    }
+
+    suspend fun toggleFavoriteLiveUrl(streamUrl: String) {
+        context.settingsDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_LIVE_URLS].orEmpty()
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toMutableSet()
+            if (!current.add(streamUrl)) {
+                current.remove(streamUrl)
+            }
+            prefs[Keys.FAVORITE_LIVE_URLS] = current.joinToString("\n")
         }
     }
 }

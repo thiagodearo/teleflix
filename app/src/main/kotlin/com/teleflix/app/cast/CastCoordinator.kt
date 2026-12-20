@@ -179,6 +179,91 @@ class CastCoordinator(
         )
     }
 
+    fun castDirectUrlToDlna(
+        device: DlnaDevice,
+        streamUrl: String,
+        displayTitle: String,
+        mimeType: String,
+        posterUrl: String?,
+    ) {
+        scope.launch {
+            _activeCast.value = ActiveCastState(
+                protocol = ActiveCastProtocol.DLNA,
+                deviceName = device.friendlyName,
+                mediaTitle = displayTitle,
+                isPlaying = true,
+                positionSec = 0L,
+                durationSec = 0L,
+            )
+            val result = dlnaManager.castMedia(
+                device = device,
+                title = displayTitle,
+                streamUrl = streamUrl,
+                mimeType = mimeType,
+                durationSec = 0L,
+                fileSizeBytes = 0L,
+                posterUrl = posterUrl,
+                subtitleUrl = null,
+                startPositionSec = 0L,
+            ) { posSec, durSec, playing ->
+                _activeCast.value = _activeCast.value.copy(
+                    positionSec = posSec,
+                    durationSec = durSec,
+                    isPlaying = playing,
+                )
+            }
+            result.onFailure { err ->
+                _activeCast.value = _activeCast.value.copy(
+                    isPlaying = false,
+                    errorMessage = "Falha ao enviar TV ao vivo para ${device.friendlyName}: ${err.message}",
+                )
+            }
+        }
+    }
+
+    fun castDirectUrlToGoogleCast(
+        route: GoogleCastRouteDevice,
+        streamUrl: String,
+        displayTitle: String,
+        mimeType: String,
+        posterUrl: String?,
+    ) {
+        _activeCast.value = ActiveCastState(
+            protocol = ActiveCastProtocol.GOOGLE_CAST,
+            deviceName = route.name,
+            mediaTitle = displayTitle,
+            isPlaying = true,
+            positionSec = 0L,
+            durationSec = 0L,
+        )
+        googleCastManager.castToRoute(
+            routeId = route.routeId,
+            title = displayTitle,
+            streamUrl = streamUrl,
+            mimeType = mimeType,
+            posterUrl = posterUrl,
+            subtitleUrl = null,
+            startPositionMs = 0L,
+        )
+    }
+
+    fun castDirectUrlToWebReceiver(
+        streamUrl: String,
+        displayTitle: String,
+    ) {
+        StreamingForegroundService.start(context, displayTitle)
+        ensureServerStarted()
+        localServer.registerExternalStream(streamUrl, displayTitle)
+        _activeCast.value = ActiveCastState(
+            protocol = ActiveCastProtocol.WEB_RECEIVER,
+            deviceName = "Fire TV / Navegador",
+            mediaTitle = displayTitle,
+            isPlaying = true,
+            positionSec = 0L,
+            durationSec = 0L,
+        )
+    }
+
     fun togglePlayPause() {
         val current = _activeCast.value
         scope.launch {
