@@ -470,37 +470,7 @@ fun DetailScreen(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                if (isCourse) {
-            items(courseItems, key = { it.source.id }) { lesson ->
-                CourseLessonRow(
-                    item = lesson,
-                    onOpen = {
-                        if (lesson.source.isDocument) {
-                            onOpenDocument(lesson.source.id)
-                        } else {
-                            onPlaySource(lesson.source.id)
-                        }
-                    },
-                    onToggleCompleted = {
-                        scope.launch {
-                            val nextCompleted = lesson.completed != true
-                            container.catalogDao.upsertProgress(
-                                WatchProgressEntity(
-                                    sourceId = lesson.source.id,
-                                    titleId = lesson.source.titleId,
-                                    positionMs = if (nextCompleted) (lesson.durationMs ?: 1L) else 0L,
-                                    durationMs = lesson.durationMs ?: (lesson.source.durationSec * 1000L),
-                                    updatedAt = System.currentTimeMillis(),
-                                    completed = nextCompleted,
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
-        }
-
-        if (isSeries) {
+                if (isSeries) {
                     Spacer(Modifier.height(20.dp))
                     Text("Episódios", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     if (seasons.size > 1) {
