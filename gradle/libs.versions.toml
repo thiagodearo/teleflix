@@ -18,7 +18,7 @@ nanohttpd = "2.3.1"
 okhttp = "5.1.0"
 retrofit = "3.0.0"
 coil = "3.5.0"
-castFramework = "23.0.0"
+castFramework = "22.1.0"
 mediarouter = "1.8.1"
 junit = "4.13.2"
 
