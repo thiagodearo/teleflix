@@ -132,8 +132,9 @@ class CatalogSyncRepository(
 
                     val existingTitle = catalogDao.getTitleById(titleId)
                     var fallbackPosterPath = existingTitle?.telegramPosterPath
-                    if (enriched?.posterUrl == null && fallbackPosterPath == null && entry.posterPhotoFileId != null) {
-                        fallbackPosterPath = telegramClient.downloadThumbnail(entry.posterPhotoFileId)
+                    val posterPhotoFileId = entry.posterPhotoFileId
+                    if (enriched?.posterUrl == null && fallbackPosterPath == null && posterPhotoFileId != null) {
+                        fallbackPosterPath = telegramClient.downloadThumbnail(posterPhotoFileId)
                     }
 
                     val now = System.currentTimeMillis()

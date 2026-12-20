@@ -105,8 +105,8 @@ class TmdbEnricher(okHttpClient: OkHttpClient) {
         language: String,
     ): EnrichedTitleMetadata? {
         val search = api.searchMovie(apiKey, query, language, year)
-        val first = search.results.firstOrNull()
-            ?: if (year != null) api.searchMovie(apiKey, query, language, null).results.firstOrNull() else null
+        val first = (search.results.firstOrNull()
+            ?: if (year != null) api.searchMovie(apiKey, query, language, null).results.firstOrNull() else null)
             ?: return null
 
         val details = api.getMovieDetails(first.id, apiKey, language)
@@ -131,8 +131,8 @@ class TmdbEnricher(okHttpClient: OkHttpClient) {
         language: String,
     ): EnrichedTitleMetadata? {
         val search = api.searchTv(apiKey, query, language, year)
-        val first = search.results.firstOrNull()
-            ?: if (year != null) api.searchTv(apiKey, query, language, null).results.firstOrNull() else null
+        val first = (search.results.firstOrNull()
+            ?: if (year != null) api.searchTv(apiKey, query, language, null).results.firstOrNull() else null)
             ?: return null
 
         val details = api.getTvDetails(first.id, apiKey, language)
